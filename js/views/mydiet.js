@@ -1,18 +1,23 @@
 // "Minha dieta": nutricionista assistido. Você escolhe os alimentos de cada refeição
 // (TACO + rótulos + seus alimentos), o app calcula as quantidades para bater as metas,
 // você pode alterar (o item fica travado e o resto compensa) e vê quanto está dentro.
-import { html, useState } from '../lib.js';
-import { update, targets } from '../store.js';
+import { html, useState, useMemo } from '../lib.js';
+import { update, targets, getState } from '../store.js';
 import { getFood, sumMacros, categoryName } from '../foods.js';
 import { Icon, openModal, Sheet, toast, confirmDialog } from '../ui.js';
 import { unitsFor, unitText } from '../data/units.js';
-import { newDiet, reshapeDiet, mealTargets, solveMeal, solveDiet, mealStatus, mealHints, suggestions, mealLabel, TRAIN_TIMES } from '../mealsolver.js';
+import { newDiet, reshapeDiet, mealTargets, solveMeal, solveDiet, mealStatus, mealHints, suggestions, mealLabel, TRAIN_TIMES, rankIdeas, swapItem } from '../mealsolver.js';
+import { ideasFor, IDEA_TAGS, swapOptions } from '../data/mealideas.js';
 import { pickFood, openPortion, addItems } from './diet.js';
 import { num } from '../util.js';
 
 const shortName = (id) => {
-  const n = getFood(id)?.name ?? String(id);
-  return n.replace(/\s*\((rótulo|referência) médi[oa]\)/, '').split(',').slice(0, 2).join(',');
+  const n = (getFood(id)?.name ?? String(id)).replace(/\s*\((rótulo|referência) médi[oa]\)/, '');
+  const parts = n.split(',').map((x) => x.trim());
+  // "Carne, bovina, patinho, …" → "Patinho"; "Porco, lombo, …" → "Lombo suíno"
+  if (/^carne$/i.test(parts[0]) && parts[1] === 'bovina' && parts[2]) return parts[2][0].toUpperCase() + parts[2].slice(1);
+  if (parts[0] === 'Porco' && parts[1]) return `${parts[1][0].toUpperCase()}${parts[1].slice(1)} suíno`;
+  return parts.slice(0, 2).join(', ');
 };
 
 // "2 ovos (100 g)" quando há medida caseira; senão "120 g".
@@ -41,10 +46,13 @@ export function MyDietTab({ s, today }) {
 function DietSetup({ s, initial, close }) {
   const [count, setCount] = useState(initial?.count ?? null);
   const [train, setTrain] = useState(initial?.trainTime ?? null);
+  const [prefs, setPrefs] = useState(initial?.prefs ?? []);
+  const togglePref = (t) => setPrefs((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]));
   const legacy = s.dietPlan?.meals?.length ? s.dietPlan : null;
   const finish = (fromLegacy) => {
     update((st) => {
       let d = st.myDiet ? reshapeDiet(st.myDiet, count, train) : newDiet({ count, trainTime: train });
+      d.prefs = prefs;
       if (fromLegacy && legacy) d.meals.forEach((m) => { m.items = (legacy.meals.find((x) => x.key === m.key)?.items ?? []).map((it) => ({ foodId: it.foodId })); });
       st.myDiet = solveDiet(d, targets(st));
     });
@@ -61,6 +69,10 @@ function DietSetup({ s, initial, close }) {
       ${ask('Quantas refeições você faz por dia?', [[3, '3'], [4, '4'], [5, '5'], [6, '6']], count, setCount)}
       ${count && ask('Em que horário você treina? Coloco mais carboidrato perto do treino.', Object.entries(TRAIN_TIMES), train, setTrain)}
       ${count && train && html`
+        <div class="nd-q">
+          <div class="bubble bot">Quer que eu priorize algo nas ideias de cardápio? <small class="muted">(opcional, pode marcar vários)</small></div>
+          <div class="nd-opts">${IDEA_TAGS.map(([v, l]) => html`<button class=${`nd-opt ${prefs.includes(v) ? 'on' : ''}`} onClick=${() => togglePref(v)}><b>${l}</b></button>`)}</div>
+        </div>
         <button class="btn primary block" onClick=${() => finish(false)}>${initial ? 'Salvar' : 'Começar a montar'}</button>
         ${!initial && legacy && html`<button class="btn block" onClick=${() => finish(true)}>Começar com os alimentos do meu plano antigo</button>`}`}
     </div>
@@ -76,7 +88,8 @@ function DietBuilder({ s, t, today }) {
   const tot = sumMacros(all);
   const st = mealStatus(all, { p: t.protein, c: t.carbs, f: t.fat, kcal: t.kcal });
   const empty = !all.length;
-  const stale = !empty && d.meals.some((m) => m.items.length && !mealStatus(m.items, tg[m.key]).ok && !m.items.some((i) => i.lock));
+  // "Recalcular" só aparece se recalcular de fato mudaria alguma quantidade
+  const stale = !empty && d.meals.some((m) => m.items.length && solveMeal(m.items, tg[m.key], m.key).some((x, i) => Math.abs(x.g - m.items[i].g) > Math.max(5, m.items[i].g * 0.08)));
   const recalcAll = (unlock = false) => saveDiet((x) => solveDiet(unlock ? { ...x, meals: x.meals.map((m) => ({ ...m, items: m.items.map(({ lock, ...i }) => i) })) } : x, targets(s)));
   const logDay = async () => {
     const has = Object.values(s.diary[today]?.meals ?? {}).some((l) => l.length);
@@ -97,6 +110,12 @@ function DietBuilder({ s, t, today }) {
             </div>`)}
         </div>
       </div>
+      ${d.meals.some((m) => !m.items.length) && html`
+        <button class="nd-fill" onClick=${() => fillEmpty(d, tg)}>
+          <span class="nd-fill-i">💡</span>
+          <span class="grow"><b>${empty ? 'Sem ideias? Monto um dia completo' : 'Sugerir as refeições vazias'}</b><span>Cardápios do dia a dia brasileiro com as quantidades calculadas. Depois é só trocar o que não gostar.</span></span>
+          <${Icon} name="chev" />
+        </button>`}
       ${stale && html`<div class="nd-hint row-sb"><span>Suas metas mudaram ou alguma refeição saiu da meta.</span><button class="btn xs dark" onClick=${() => recalcAll()}>Recalcular</button></div>`}
 
       ${d.meals.map((m) => html`<${MealBuilder} key=${m.key} s=${s} meal=${m} target=${tg[m.key]} today=${today} />`)}
@@ -115,11 +134,101 @@ function DietBuilder({ s, t, today }) {
   `;
 }
 
+// Preenche as refeições vazias com a ideia que melhor bate a meta de cada uma (sem repetir).
+function fillEmpty(d, tg) {
+  const used = new Set();
+  saveDiet((x) => {
+    for (const m of x.meals) {
+      if (m.items.length) continue;
+      const ranked = rankIdeas(ideasFor(m.key, x.prefs ?? []), tg[m.key], m.key, x.prefs ?? []);
+      const pick = ranked.find((r) => !used.has(r.idea.id)) ?? ranked[0];
+      if (!pick) continue;
+      used.add(pick.idea.id);
+      m.items = pick.items;
+      m.idea = pick.idea.id;
+    }
+    return x;
+  });
+  toast('Cardápio sugerido — toque em ⇄ para trocar um alimento');
+}
+
+const itemsLine = (items) => items.filter((i) => i.g > 0).map((i) => `${shortName(i.foodId).split(',')[0]} ${qtyText(i.foodId, i.g).split(' · ')[0]}`).join(' · ');
+
+function IdeaCard({ r, onPick, tip }) {
+  const { st } = r;
+  return html`
+    <button class="nd-idea" onClick=${onPick}>
+      <span class="row-sb"><b>${r.idea.name}</b><span class=${`nd-badge ${st.ok ? 'ok' : ''}`}>${st.ok ? '✓ na meta' : `${num(st.totals.kcal)} kcal`}</span></span>
+      <span class="nd-idea-s">${itemsLine(r.items)}</span>
+      <span class="nd-idea-m">${[['P', 'p'], ['C', 'c'], ['G', 'f']].map(([l, k]) => html`<span class=${st.within[k] ? 'in' : 'out'}>${l} ${num(st.totals[k])}</span>`)}</span>
+      ${tip && r.idea.tip && html`<span class="nd-idea-tip">${r.idea.tip}</span>`}
+    </button>
+  `;
+}
+
+function openIdeas(meal, target) {
+  openModal((close) => html`<${IdeasSheet} meal=${meal} target=${target} close=${close} />`);
+}
+
+function IdeasSheet({ meal, target, close }) {
+  const [prefs, setPrefs] = useState(() => getDietPrefs());
+  const ranked = useMemo(() => rankIdeas(ideasFor(meal.key, prefs), target, meal.key, prefs), [prefs.join(), target.kcal, meal.key]);
+  const toggle = (t) => {
+    const next = prefs.includes(t) ? prefs.filter((x) => x !== t) : [...prefs, t];
+    setPrefs(next);
+    saveDiet((x) => ({ ...x, prefs: next }));
+  };
+  const pick = async (r) => {
+    if (meal.items.length && !(await confirmDialog(`Trocar os alimentos do ${mealLabel(meal.key).toLowerCase()} por "${r.idea.name}"?`, { ok: 'Trocar', danger: false }))) return;
+    saveDiet((x) => { const m = x.meals.find((y) => y.key === meal.key); m.items = r.items; m.idea = r.idea.id; return x; });
+    close();
+  };
+  return html`
+    <${Sheet} title=${`Ideias · ${mealLabel(meal.key)}`} onClose=${close} full>
+      <p class="small muted">Meta da refeição: ${num(target.kcal)} kcal · P ${target.p} · C ${target.c} · G ${target.f}. As quantidades já estão calculadas para ela — depois de escolher, você troca ou ajusta o que quiser.</p>
+      <div class="chips">${IDEA_TAGS.map(([v, l]) => html`<button class=${`chip ${prefs.includes(v) ? 'on' : ''}`} onClick=${() => toggle(v)}>${l}</button>`)}</div>
+      ${ranked.length ? html`<div class="nd-ideas">${ranked.map((r) => html`<${IdeaCard} key=${r.idea.id} r=${r} tip onPick=${() => pick(r)} />`)}</div>`
+        : html`<p class="small muted">Nenhuma ideia com esses filtros. Desmarque algum.</p>`}
+    <//>
+  `;
+}
+
+function getDietPrefs() {
+  try { return [...(getState().myDiet?.prefs ?? [])]; } catch { return []; }
+}
+
+function openSwap(meal, index, target) {
+  openModal((close) => html`<${SwapSheet} meal=${meal} index=${index} target=${target} close=${close} />`);
+}
+
+function SwapSheet({ meal, index, target, close }) {
+  const it = meal.items[index];
+  const present = meal.items.map((x) => x.foodId);
+  const opts = useMemo(() => swapOptions(it.foodId, present).map((id) => {
+    const items = swapItem(meal.items, index, id, target, meal.key);
+    return { id, items, st: mealStatus(items, target) };
+  }), [it.foodId]);
+  const apply = (items) => { saveDiet((x) => { x.meals.find((y) => y.key === meal.key).items = items; return x; }); close(); };
+  return html`
+    <${Sheet} title=${`Trocar ${shortName(it.foodId).split(',')[0]}`} onClose=${close} full>
+      <p class="small muted">Alimentos com a mesma função na refeição. A quantidade já vem calculada e o resto do prato se ajusta.</p>
+      ${opts.length ? html`<div class="list">${opts.map((o) => html`
+        <button class="li btnlike nd-swap" onClick=${() => apply(o.items)}>
+          <span class="grow"><span class="t">${shortName(o.id)}</span><span class="s">${qtyText(o.id, o.items[index].g)} · ${num(sumMacros([o.items[index]]).kcal)} kcal</span></span>
+          <span class=${`nd-badge ${o.st.ok ? 'ok' : ''}`}>${o.st.ok ? '✓' : `${o.st.diff.kcal > 0 ? '+' : ''}${num(o.st.diff.kcal)}`}</span>
+        </button>`)}</div>` : html`<p class="small muted">Sem trocas cadastradas para este alimento.</p>`}
+      <button class="btn block" onClick=${() => { close(); pickFood((f) => apply(swapItem(meal.items, index, f.id, target, meal.key))); }}><${Icon} name="search" size="16" />Buscar outro alimento</button>
+    <//>
+  `;
+}
+
 function MealBuilder({ s, meal, target, today }) {
   const st = mealStatus(meal.items, target);
   const hints = mealHints(meal.items, target, meal.key);
   const hint = hints[0];
   const present = new Set(meal.items.map((i) => i.foodId));
+  const prefs = s.myDiet?.prefs ?? [];
+  const top = useMemo(() => (meal.items.length ? [] : rankIdeas(ideasFor(meal.key, prefs), target, meal.key, prefs).slice(0, 3)), [meal.items.length, prefs.join(), target.kcal, target.p]);
   const sugg = hint ? suggestions(meal.key, hint.need === 'start' ? null : hint.need).filter((id) => !present.has(id)).slice(0, 5) : [];
   const setItems = (fn) => saveDiet((x) => {
     const m = x.meals.find((y) => y.key === meal.key);
@@ -148,6 +257,7 @@ function MealBuilder({ s, meal, target, today }) {
                   <span class="t">${shortName(it.foodId)}${it.lock ? html` <span class="nd-lock" title="Quantidade definida por você">🔒</span>` : ''}</span>
                   <span class="s">${qtyText(it.foodId, it.g)} · ${num(m.kcal)} kcal · P ${num(m.p)} · C ${num(m.c)} · G ${num(m.f)}</span>
                 </button>
+                <button class="tw-icon" aria-label=${`Trocar ${f?.name ?? ''}`} onClick=${() => openSwap(meal, i, target)}><${Icon} name="swap" size="16" /></button>
                 <button class="tw-icon" aria-label=${`Remover ${f?.name ?? ''}`} onClick=${() => setItems((items) => items.filter((_, j) => j !== i))}><${Icon} name="x" size="16" /></button>
               </div>`;
           })}
@@ -157,10 +267,18 @@ function MealBuilder({ s, meal, target, today }) {
           <span class="grow"></span>
           <span class=${st.within.kcal ? 'in' : 'out'}>${num(st.totals.kcal)} kcal</span>
         </div>`}
-      ${hint && html`<p class="nd-tip">${hint.text}</p>`}
+      ${top.length > 0 && html`
+        <div class="nd-ideas">
+          <div class="nd-ideas-l">Ideias para esta refeição</div>
+          ${top.map((r) => html`<${IdeaCard} key=${r.idea.id} r=${r} onPick=${() => saveDiet((x) => { const m = x.meals.find((y) => y.key === meal.key); m.items = r.items; m.idea = r.idea.id; return x; })} />`)}
+          <button class="tr-link" onClick=${() => openIdeas(meal, target)}>Ver todas as ideias →</button>
+        </div>
+        <p class="nd-tip">Ou monte do seu jeito:</p>`}
+      ${hint && !top.length && html`<p class="nd-tip">${hint.text}</p>`}
       ${sugg.length > 0 && html`<div class="nd-sugg">${sugg.map((id) => html`<button class="chip" onClick=${() => add(id)}>+ ${shortName(id)}</button>`)}</div>`}
       <div class="nd-meal-act">
         <button class="btn sm" onClick=${() => pickFood((f) => add(f.id))}><${Icon} name="search" size="16" />Buscar alimento</button>
+        ${meal.items.length > 0 && html`<button class="tr-link" onClick=${() => openIdeas(meal, target)}>💡 Ideias</button>`}
         ${meal.items.length > 0 && html`<button class="tr-link" onClick=${() => { addItems(today, meal.key, meal.items.filter((i) => i.g > 0)); toast(`${mealLabel(meal.key)} registrado hoje`); }}>Registrar hoje</button>`}
       </div>
     </section>

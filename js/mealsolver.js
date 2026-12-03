@@ -72,10 +72,10 @@ export function portionBounds(food, mealKey = 'almoco') {
   let max = Math.min(400, Math.max(60, (700 / food.kcal) * 100));
   if (role === 'p' && food.kcal < 300) max = Math.min(max, big ? 300 : 250);
   if (food.kcal >= 300) max = Math.min(max, 150); // secos: aveia, pão, whey, macarrão cru
-  else if (role === 'c') max = Math.min(max, big ? 300 : 200); // arroz, batata, frutas prontas
+  else if (role === 'c') max = Math.min(big ? 500 : 300, Math.max(60, ((big ? 600 : 350) / food.kcal) * 100)); // arroz, batata, frutas
   const legume = food.cat === 14 && food.kcal < 200; // feijão, lentilha, grão-de-bico cozidos
   if (legume) max = Math.min(max, big ? 250 : 150);
-  const base = u ? u.g * (role === 'p' && u.g <= 60 ? 2 : 1) : legume ? (big ? 140 : 80) : big ? 120 : 60;
+  const base = u ? u.g * (role === 'p' && u.g <= 60 ? 2 : 1) : legume ? (big ? 140 : 80) : role === 'c' && food.kcal < 300 ? (big ? 150 : 80) : big ? 120 : 60;
   return { min: Math.min(15, max), max, base: Math.min(max, base), unit: u };
 }
 
@@ -143,7 +143,16 @@ export function solveMeal(items, target, mealKey = 'almoco') {
     }, 0);
     if (cap < goal[k] * 0.5) W[k] *= 0.02;
   }
-  const lam = rows.map((r) => 0.05 * r.reduce((acc, v, k) => acc + W[k] * v * v, 0) + 1e-12);
+  // ponto de partida natural: as porções-base escaladas juntas (mantém a proporção do prato)
+  const fb = [0, 0, 0];
+  const fx = [0, 0, 0];
+  rows.forEach((r, i) => r.forEach((v, k) => { if (lo[i] === hi[i]) fx[k] += v * lo[i]; else fb[k] += v * base[i]; }));
+  let num0 = 0;
+  let den0 = 0;
+  for (let k = 0; k < 3; k++) { num0 += W[k] * fb[k] * (goal[k] - fx[k]); den0 += W[k] * fb[k] * fb[k]; }
+  const scale = den0 > 0 ? Math.min(4, Math.max(0.25, num0 / den0)) : 1;
+  items.forEach((_, i) => { if (lo[i] !== hi[i]) base[i] = Math.min(hi[i], Math.max(lo[i], base[i] * scale)); });
+  const lam = rows.map((r) => 0.08 * r.reduce((acc, v, k) => acc + W[k] * v * v, 0) + 1e-12);
   const x = base.map((b, i) => Math.min(hi[i], Math.max(lo[i], b)));
   lsSolve(rows, x, lo, hi, base, lam, goal, W);
   // medidas caseiras preferidas → unidades inteiras (mínimo 1); os outros se reajustam
@@ -211,4 +220,31 @@ export function solveDiet(diet, day) {
 export function reshapeDiet(diet, count, trainTime = diet.trainTime) {
   const fresh = newDiet({ count, trainTime });
   return { ...diet, count, trainTime, meals: fresh.meals.map((m) => ({ ...m, items: diet.meals.find((x) => x.key === m.key)?.items ?? [] })) };
+}
+
+// --- Ideias de cardápio e trocas -----------------------------------------------------------
+
+// Quão longe da meta (0 = perfeito): soma dos erros relativos de P, C, G e kcal.
+export function fitScore(items, target) {
+  const st = mealStatus(items, target);
+  const rel = (k, fl) => Math.abs(st.diff[k]) / Math.max(target[k], fl);
+  return { st, fit: rel('p', 8) + rel('c', 8) + rel('f', 4) + rel('kcal', 80) };
+}
+
+// Ideias para a refeição com as quantidades já calculadas, das que melhor batem a meta
+// (preferências marcadas pesam a favor).
+export function rankIdeas(ideas, target, mealKey, prefs = []) {
+  return ideas
+    .map((idea) => {
+      const items = solveMeal(idea.items.map((x) => ({ ...x })), target, mealKey).filter((x) => x.g > 0);
+      const { st, fit } = fitScore(items, target);
+      const likes = prefs.filter((t) => idea.tags.includes(t)).length;
+      return { idea, items, st, fit, rank: fit - 0.25 * likes };
+    })
+    .sort((a, b) => a.rank - b.rank);
+}
+
+// Troca um item por outro alimento e recalcula (o novo item entra destravado).
+export function swapItem(items, index, foodId, target, mealKey) {
+  return solveMeal(items.map((it, i) => (i === index ? { foodId } : it)), target, mealKey);
 }

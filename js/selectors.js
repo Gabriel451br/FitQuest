@@ -1,7 +1,9 @@
 // Estado inicial, migração e seletores puros (sem DOM/Preact — testável no Node).
-import { macroTargets, age } from './calc.js';
+import { age } from './calc.js';
+import { weightTrend, nutritionTargets, formulaExpenditure, expenditureFromData, checkInProposal, CHECKIN_DAYS } from './energy.js';
+import { sumMacros } from './foods.js';
 import { BASE_EXERCISES } from './data/exercises.js';
-import { dateKey } from './util.js';
+import { dateKey, addDays } from './util.js';
 import { upgradePrograms } from './data/programs.js';
 
 export const MEALS = [
@@ -22,7 +24,9 @@ export function emptyState() {
     savedMeals: [], // [{ id, name, items: [{ foodId, g }] }]
     recentFoods: [],
     diary: {}, // { [date]: { meals: { [meal]: [{ id, foodId, g }] }, water: ml } }
-    dietPlan: null,
+    dietPlan: null, // legado (plano pronto antigo); substituído por myDiet
+    myDiet: null, // { meals: [{ key, label, share, items: [{ foodId, g, lock? }] }], trainTime }
+    nutrition: null, // { expenditure, rate, split, proteinPerKg, lastCheckIn, checkIns: [] }
     weights: [], // [{ date, kg }]
     assessments: [], // [{ id, date, kg, neck, waist, hip, bf, method, photos: [{ id, pose }] }]
     customExercises: [],
@@ -76,18 +80,60 @@ export function currentBf(s) {
   return latestAssessment(s)?.bf ?? null;
 }
 
+// Peso tendência atual (média móvel do peso; cai para o último peso se houver só um).
+export function trendWeight(s, today = dateKey()) {
+  const t = weightTrend(s.weights, today);
+  return t.length ? t[t.length - 1].trend : latestWeight(s);
+}
+
+// kcal registradas num dia do diário.
+export function kcalOfDay(s, date) {
+  const d = s.diary?.[date];
+  if (!d) return 0;
+  return Object.values(d.meals ?? {}).reduce((a, l) => a + sumMacros(l).kcal, 0);
+}
+
+/**
+ * Metas automáticas (estilo MacroFactor): gasto estimado — começa pela fórmula e passa a
+ * vir dos dados a cada check-in de 14 dias — + ritmo desejado de ganho/perda.
+ */
 export function autoTargets(s) {
   const p = s.profile;
   if (!p) return null;
-  return macroTargets({
-    sex: p.sex,
-    kg: latestWeight(s),
-    height: p.height,
-    ageYears: age(p.birthYear),
-    bf: currentBf(s),
-    activity: p.activity,
-    goal: p.goal,
-  });
+  const kg = trendWeight(s);
+  const bf = currentBf(s);
+  const f = formulaExpenditure({ sex: p.sex, kg, height: p.height, ageYears: age(p.birthYear), bf, activity: p.activity });
+  if (!f.tdee) return null;
+  const n = s.nutrition ?? {};
+  const expenditure = n.expenditure ?? f.tdee;
+  return {
+    ...nutritionTargets({ sex: p.sex, kg, bf, goal: p.goal, expenditure, rate: n.rate, proteinPerKg: n.proteinPerKg, split: n.split }),
+    bmr: f.bmr, tdee: f.tdee, kg, adaptive: n.expenditure != null,
+  };
+}
+
+/**
+ * Check-in de 14 dias: estimativa do gasto pela janela que terminou ontem. Sem check-in
+ * anterior e sem dados recentes, usa a última janela com dados dos últimos 60 dias.
+ */
+export function nutritionCheckIn(s, today = dateKey()) {
+  const auto = autoTargets(s);
+  if (!auto) return { ok: false };
+  const prev = s.nutrition?.expenditure ?? auto.tdee;
+  const kOf = (d) => kcalOfDay(s, d);
+  const run = (end) => expenditureFromData({ weights: s.weights, kcalOfDay: kOf, end, days: CHECKIN_DAYS });
+  let end = addDays(today, -1);
+  let data = run(end);
+  if (!data.ok && !s.nutrition?.lastCheckIn) {
+    for (let d = end, i = 0; i < 60; i++, d = addDays(d, -1)) {
+      if (kOf(d) >= 1000) {
+        const alt = run(d);
+        if (alt.ok) { data = { ...alt, historical: true }; end = d; }
+        break;
+      }
+    }
+  }
+  return { ...checkInProposal({ prev, data }), end };
 }
 
 export function targets(s) {

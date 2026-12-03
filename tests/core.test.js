@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bfNavy, bfRfm, macroTargets, e1rm, loadForPct, bmr } from '../js/calc.js';
-import { generatePlan, solvePortions } from '../js/dietgen.js';
 import { sumMacros, searchFoods } from '../js/foods.js';
 import { computeGame, levelInfo, xpForLevel } from '../js/game.js';
 import { computePRs, weeklySets, suggestNext } from '../js/training.js';
@@ -34,26 +33,6 @@ test('1RM e %RM', () => {
   assert.equal(e1rm(100, 10), 133.3);
   assert.equal(e1rm(100, 8, 8), e1rm(100, 10));
   assert.equal(loadForPct(80, 100), 80);
-});
-
-test('solver respeita limites e aproxima meta', () => {
-  const r = solvePortions([{ foodId: 410, min: 50, max: 300 }, { foodId: 3, min: 50, max: 500 }, { foodId: 260, min: 0, max: 30 }], { p: 40, c: 60, f: 15 });
-  const t = sumMacros(r);
-  assert.ok(Math.abs(t.p - 40) < 5 && Math.abs(t.c - 60) < 8 && Math.abs(t.f - 15) < 4, JSON.stringify(t));
-});
-
-test('plano automático onívoro chega perto das metas', () => {
-  const target = { kcal: 2200, protein: 170, carbs: 240, fat: 62 };
-  const p = generatePlan(target, { meals: 5 }, 7);
-  assert.equal(p.meals.length, 5);
-  assert.ok(Math.abs(p.totals.p - 170) / 170 < 0.1, `p ${p.totals.p}`);
-  assert.ok(Math.abs(p.totals.c - 240) / 240 < 0.1, `c ${p.totals.c}`);
-});
-
-test('plano vegano não usa carne/ovo/laticínio', () => {
-  const p = generatePlan({ kcal: 2000, protein: 120, carbs: 230, fat: 60 }, { meals: 4, vegan: true }, 3);
-  const banned = new Set([410, 377, 346, 398, 301, 318, 488, 9008, 9006, 449, 469, 9003, 9001]);
-  for (const m of p.meals) for (const it of m.items) assert.ok(!banned.has(it.foodId), `item ${it.foodId}`);
 });
 
 test('busca ignora acentos', () => {

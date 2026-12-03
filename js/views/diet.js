@@ -1,35 +1,32 @@
-// DIETA: diário alimentar (TACO), plano automático, metas de macros e banco de alimentos.
+// DIETA (estilo MacroFactor): diário alimentar, "Minha dieta" (nutricionista assistido),
+// gasto calórico adaptativo com check-in a cada 14 dias e banco de alimentos.
 import { html, useState, useMemo } from '../lib.js';
-import { update, getState, targets, autoTargets, dayEntry, MEALS, latestWeight, currentBf } from '../store.js';
+import { update, getState, targets, dayEntry, MEALS } from '../store.js';
 import { searchFoods, getFood, macrosFor, sumMacros, categoryName } from '../foods.js';
 import { TACO, TACO_CATEGORIES } from '../data/taco.js';
-import { generatePlan, substitutes, houseMeasure, DIET_STYLES } from '../dietgen.js';
-
-const shortName = (id) => {
-  const n = getFood(id)?.name ?? String(id);
-  return n.replace(/\s*\((rótulo|referência) médi[oa]\)/, '').split(',').slice(0, 2).join(',');
-};
-import { ACTIVITY, GOALS, kcalFromMacros } from '../calc.js';
-import { Icon, openModal, Sheet, Field, NumInput, Seg, Check, Ring, MacroRow, toast, confirmDialog, Stat, Empty } from '../ui.js';
+import { kcalFromMacros } from '../calc.js';
+import { Icon, openModal, Sheet, Field, NumInput, Seg, Ring, MacroRow, toast, confirmDialog, Stat, Empty } from '../ui.js';
 import { openScanner } from './scanner.js';
 import { unitsFor, unitText } from '../data/units.js';
-import { addDays, fmtDate, weekdayShort, num, uid, dateKey } from '../util.js';
+import { MyDietTab } from './mydiet.js';
+import { EnergyTab, CheckInBanner } from './energy.js';
+import { go } from '../nav.js';
+import { addDays, fmtDate, weekdayShort, num, uid } from '../util.js';
 
-export function DietView({ s, today }) {
-  const [tab, setTab] = useState('diario');
+const TABS = [['diario', 'Diário'], ['dieta', 'Minha dieta'], ['gasto', 'Gasto'], ['alimentos', 'Alimentos']];
+
+export function DietView({ s, params = [], today }) {
+  const tab = TABS.some(([k]) => k === params[0]) ? params[0] : 'diario';
   return html`
     <div class="stack">
       <div class="page-head"><h1>Dieta</h1></div>
-      <div class="tabs">
-        ${[['diario', 'Diário'], ['plano', 'Plano'], ['refeicoes', 'Refeições'], ['metas', 'Metas'], ['alimentos', 'TACO']].map(([k, l]) => html`
-          <button class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}</button>
-        `)}
+      <div class="tabs tabs-fill">
+        ${TABS.map(([k, l]) => html`<button class=${tab === k ? 'on' : ''} onClick=${() => go(k === 'diario' ? 'dieta' : `dieta/${k}`)}>${l}</button>`)}
       </div>
       ${tab === 'diario' && html`<${DiaryTab} s=${s} today=${today} />`}
-      ${tab === 'plano' && html`<${PlanTab} s=${s} today=${today} />`}
-      ${tab === 'refeicoes' && html`<${SavedMealsTab} s=${s} />`}
-      ${tab === 'metas' && html`<${TargetsTab} s=${s} />`}
-      ${tab === 'alimentos' && html`<${FoodsTab} s=${s} />`}
+      ${tab === 'dieta' && html`<${MyDietTab} s=${s} today=${today} />`}
+      ${tab === 'gasto' && html`<${EnergyTab} s=${s} today=${today} />`}
+      ${tab === 'alimentos' && html`<${FoodsHub} s=${s} />`}
     </div>
   `;
 }
@@ -58,6 +55,7 @@ function DiaryTab({ s, today }) {
 
   return html`
     <div class="stack">
+      <${CheckInBanner} s=${s} today=${today} />
       <div class="date-nav">
         <button onClick=${() => setDate(addDays(date, -1))} aria-label="Dia anterior">‹</button>
         <div class="lbl">${label}</div>
@@ -71,7 +69,7 @@ function DiaryTab({ s, today }) {
             <${MacroRow} label="Prot" color="p" value=${tot.p} target=${t?.protein} />
             <${MacroRow} label="Carb" color="c" value=${tot.c} target=${t?.carbs} />
             <${MacroRow} label="Gord" color="f" value=${tot.f} target=${t?.fat} />
-            <div class="row-sb tiny mono muted"><span>FIBRA ${num(tot.fiber)}/${num(t?.fiber)}g</span><span>RESTA ${num(Math.max(0, (t?.kcal ?? 0) - tot.kcal))} KCAL</span></div>
+            <div class="row-sb tiny mono muted"><span>FIBRA ${num(tot.fiber)}/${num(t?.fiber)}g</span><button class="link-btn tiny" onClick=${() => go('dieta/gasto')}>RESTA ${num(Math.max(0, (t?.kcal ?? 0) - tot.kcal))} KCAL</button></div>
           </div>
         </div>
       </div>
@@ -80,7 +78,7 @@ function DiaryTab({ s, today }) {
 
       <div class="row wrap">
         <button class="btn sm" onClick=${copyPrevDay}><${Icon} name="copy" />Copiar dia anterior</button>
-        ${s.dietPlan && html`<button class="btn sm" onClick=${() => applyPlan(s.dietPlan, date)}><${Icon} name="copy" />Usar plano</button>`}
+        ${s.myDiet?.meals?.some((m) => m.items.length) && html`<button class="btn sm" onClick=${() => applyPlan(s.myDiet, date)}><${Icon} name="check" />Registrar minha dieta</button>`}
       </div>
     </div>
   `;
@@ -88,7 +86,7 @@ function DiaryTab({ s, today }) {
 
 function MealCard({ s, date, meal, items }) {
   const tot = sumMacros(items);
-  const planMeal = s.dietPlan?.meals.find((m) => m.key === meal.key);
+  const planMeal = s.myDiet?.meals.find((m) => m.key === meal.key && m.items.length);
   return html`
     <div class="meal">
       <div class="meal-head">
@@ -112,8 +110,8 @@ function MealCard({ s, date, meal, items }) {
       })}
       ${!items.length && planMeal && html`
         <div class="food-li">
-          <span class="grow small muted">Plano: ${planMeal.items.map((x) => getFood(x.foodId)?.name.split(',')[0]).join(', ')}</span>
-          <button class="btn xs" onClick=${() => addItems(date, meal.key, planMeal.items)}>Usar</button>
+          <span class="grow small muted">Minha dieta: ${planMeal.items.map((x) => getFood(x.foodId)?.name.split(',')[0]).join(', ')}</span>
+          <button class="btn xs" onClick=${() => addItems(date, meal.key, planMeal.items.filter((x) => x.g > 0))}>Usar</button>
         </div>
       `}
     </div>
@@ -126,7 +124,7 @@ function itemQty(f, it) {
   return u && it.q ? `${unitText(it.q, u)} (${num(it.g)} g)` : `${num(it.g)} g`;
 }
 
-function addItems(date, meal, items) {
+export function addItems(date, meal, items) {
   update((s) => {
     const d = (s.diary[date] ??= { meals: {}, water: 0 });
     const l = (d.meals[meal] ??= []);
@@ -147,12 +145,12 @@ function removeItem(date, meal, id) {
 async function applyPlan(plan, date) {
   const s = getState();
   const has = Object.values(dayEntry(s, date).meals).some((l) => l.length);
-  if (has && !(await confirmDialog('Substituir as refeições deste dia pelo plano?', { ok: 'Substituir', danger: false }))) return;
+  if (has && !(await confirmDialog('Substituir as refeições deste dia pela sua dieta?', { ok: 'Substituir', danger: false }))) return;
   update((st) => {
     const d = (st.diary[date] ??= { meals: {}, water: 0 });
-    d.meals = Object.fromEntries(plan.meals.map((m) => [m.key, m.items.map((it) => ({ id: uid(), foodId: it.foodId, g: it.g }))]));
+    d.meals = Object.fromEntries(plan.meals.map((m) => [m.key, m.items.filter((it) => it.g > 0).map((it) => ({ id: uid(), foodId: it.foodId, g: it.g, ...(it.u ? { u: it.u, q: it.q } : {}) }))]));
   });
-  toast('Plano aplicado ao diário');
+  toast('Minha dieta registrada no diário');
 }
 
 // --- Busca de alimentos -----------------------------------------------------------------
@@ -218,7 +216,12 @@ function FoodSearch({ close, onPick, onSavedMeal, onScanned }) {
   `;
 }
 
-function openPortion(food, ctx) {
+// Escolher um alimento (busca/scanner) e receber o alimento escolhido.
+export function pickFood(onPick) {
+  openModal((close) => html`<${FoodSearch} close=${close} onPick=${(f) => { close(); onPick(f); }} onScanned=${(f) => { close(); onPick(f); }} />`);
+}
+
+export function openPortion(food, ctx) {
   if (!food) return;
   openModal((close) => html`<${Portion} food=${food} ctx=${ctx} close=${close} />`);
 }
@@ -306,6 +309,16 @@ function Portion({ food, ctx, close }) {
 
 function saveMealFromDiary(items, label) {
   openModal((close) => html`<${SavedMealEditor} initial=${{ name: label, items: items.map((x) => ({ foodId: x.foodId, g: x.g, ...(x.u ? { u: x.u, q: x.q } : {}) })) }} close=${close} />`);
+}
+
+function FoodsHub({ s }) {
+  const [v, setV] = useState('alimentos');
+  return html`
+    <div class="stack">
+      <${Seg} value=${v} onChange=${setV} options=${[['alimentos', 'Alimentos'], ['refeicoes', 'Refeições salvas']]} />
+      ${v === 'alimentos' ? html`<${FoodsTab} s=${s} />` : html`<${SavedMealsTab} s=${s} />`}
+    </div>
+  `;
 }
 
 function SavedMealsTab({ s }) {
@@ -410,360 +423,6 @@ function SavedMealEditor({ meal, initial, close }) {
         <button class="btn grow" onClick=${() => scanFood((f, g) => setItems((cur) => [...cur, { foodId: f.id, g }]))}><${Icon} name="scan" />Escanear</button>
       </div>
     <//>
-  `;
-}
-
-// --- Plano automático ------------------------------------------------------------------
-
-const DEFAULT_ANSWERS = {
-  goal: null, style: 'tradicional', meals: 5, trainTime: 'noite', cookTime: 'quick', recipes: true, budget: 'normal',
-  vegetarian: false, vegan: false, lactoseFree: false, glutenFree: false, noEggs: false,
-  noFish: false, noPork: false, noSoy: false, noSupplements: false, nutAllergy: false,
-  preferredProteins: [], preferredCarbs: [], excluded: [],
-};
-
-const RESTRICTIONS = [
-  ['lactoseFree', 'Sem lactose'], ['glutenFree', 'Sem glúten'], ['vegetarian', 'Vegetariano'], ['vegan', 'Vegano'],
-  ['noEggs', 'Sem ovo'], ['noFish', 'Sem peixe'], ['noPork', 'Sem carne de porco'], ['nutAllergy', 'Alergia a castanhas/amendoim'],
-  ['noSoy', 'Sem soja'], ['noSupplements', 'Sem suplementos (whey)'],
-];
-
-// "Não como de jeito nenhum": grupos simples em vez de 60 alimentos.
-const DISLIKES = [
-  ['Batata-doce', [88]], ['Mandioca', [129]], ['Cuscuz', [533]], ['Tapioca', [9005]], ['Aveia', [7]],
-  ['Feijão', [561, 567]], ['Lentilha', [577]], ['Grão-de-bico', [9012]], ['Abóbora', [64]], ['Brócolis', [100]],
-  ['Couve', [116]], ['Abobrinha / berinjela', [70, 72, 95]], ['Beterraba', [97]], ['Iogurte', [448, 449, 9006]],
-  ['Cottage / ricota', [9014, 469]], ['Requeijão', [468]], ['Atum / sardinha', [277, 318, 319]], ['Tofu', [584]],
-  ['Proteína de soja', [9015, 583]], ['Peito de peru / presunto', [9010, 439]], ['Abacate', [163]], ['Mamão', [225, 226]],
-  ['Banana', [182]], ['Pasta de amendoim', [9004]], ['Café', [471]],
-];
-
-const GOAL_OPTS = [
-  ['cut', '🔥 Secar', 'Perder gordura'],
-  ['recomp', '⚖️ Recomposição', 'Perder gordura e ganhar músculo'],
-  ['maintain', '🎯 Manter', 'Manter peso e performance'],
-  ['bulk', '💪 Ganhar massa', 'Superávit controlado'],
-];
-
-// Perguntas da Nutri: uma por vez, quase tudo em um toque.
-const STEPS = [
-  { id: 'goal', ask: 'Oi! Sou a Nutri do FitQuest 👋 Vou montar seu plano em poucas perguntas. Qual é o seu objetivo agora?', opts: GOAL_OPTS },
-  { id: 'style', ask: 'Qual estilo de comida combina mais com você?', style: true },
-  { id: 'meals', ask: 'Quantas refeições você consegue fazer por dia?', opts: [[3, '3', 'Rotina corrida'], [4, '4', 'Equilibrado'], [5, '5', 'Recomendado'], [6, '6', 'Muita fome / ganho']] },
-  { id: 'trainTime', ask: 'Em que horário você costuma treinar? Eu coloco mais carboidrato perto do treino.', opts: [['manha', '🌅 Manhã'], ['tarde', '☀️ Tarde'], ['noite', '🌙 Noite'], ['nao', 'Não treino']] },
-  { id: 'restrictions', ask: 'Alguma restrição ou alergia?', multi: RESTRICTIONS },
-  { id: 'cookTime', ask: 'Quanto tempo você tem para cozinhar?', opts: [['none', '⚡ Quase nada', 'Rápido ou sem fogão'], ['quick', '🍳 Até 20 min', 'Pratos simples'], ['cook', '👩‍🍳 Gosto de cozinhar', 'Receitas mais elaboradas']] },
-  { id: 'recipes', ask: 'Quer que eu mostre o modo de preparo de cada refeição?', opts: [[true, 'Sim, com receitas'], [false, 'Não, só os alimentos']] },
-  { id: 'budget', ask: 'E o orçamento para a feira?', opts: [['eco', '💰 Econômico', 'Evito salmão, whey, castanhas…'], ['normal', 'Normal']] },
-  { id: 'dislikes', ask: 'Tem algo que você não come de jeito nenhum? (opcional)', dislikes: true },
-];
-
-const optLabel = (st, v, a) => {
-  if (st.id === 'style') return `${DIET_STYLES[v].emoji} ${DIET_STYLES[v].label}`;
-  if (st.id === 'restrictions') {
-    const on = RESTRICTIONS.filter(([k]) => a[k]).map(([, l]) => l);
-    return on.length ? on.join(', ') : 'Nenhuma';
-  }
-  if (st.id === 'dislikes') {
-    const on = DISLIKES.filter(([, ids]) => ids.some((id) => a.excluded.includes(id))).map(([l]) => l);
-    return on.length ? on.join(', ') : 'Como de tudo';
-  }
-  const o = st.opts.find((x) => x[0] === v);
-  return o ? o[1] : String(v);
-};
-
-function PlanTab({ s, today }) {
-  const [editing, setEditing] = useState(!s.dietPlan);
-  const t = targets(s);
-  if (!t) return null;
-  if (editing || !s.dietPlan) {
-    return html`<${NutriChat} s=${s} initial=${s.dietPlan?.answers} onDone=${() => setEditing(false)} canCancel=${!!s.dietPlan} />`;
-  }
-  return html`<${PlanView} s=${s} t=${t} today=${today} onRedo=${() => setEditing(true)} />`;
-}
-
-function PlanView({ s, t, today, onRedo }) {
-  const plan = s.dietPlan;
-  const goalT = plan.target;
-  const tot = sumMacros(plan.meals.flatMap((m) => m.items));
-  const a = plan.answers ?? {};
-  const style = DIET_STYLES[a.style];
-  const regen = () => update((st) => { st.dietPlan = generatePlan(targets(st), { ...plan.answers, kg: latestWeight(st) }, Date.now()); });
-  const base = plan.baseTarget ?? plan.target;
-  const outdated = Math.abs(base.kcal - t.kcal) > 50 || Math.abs(base.protein - t.protein) > 5;
-  const dev = Math.max(...[[tot.kcal, goalT.kcal], [tot.p, goalT.protein], [tot.c, goalT.carbs]].map(([v, g]) => Math.abs(v - g) / g));
-  const showRecipes = a.recipes !== false;
-
-  return html`
-    <div class="stack">
-      ${plan.version !== 3 && html`<div class="callout small" style="border-left-color:var(--accent)">A Nutri ganhou um questionário novo, com estilos de dieta e receitas. <button class="link-btn" onClick=${onRedo}>Refazer agora</button></div>`}
-      <div class="card ink">
-        <div class="row-sb"><div class="eyebrow">Plano da Nutri${style ? ` · ${style.emoji} ${style.label}` : ''}</div><span class="mono tiny">${fmtDate(dateKey(new Date(plan.createdAt)))}</span></div>
-        <div class="row-sb" style="margin-top:8px"><span class="big-num">${num(tot.kcal)}</span><span class="mono small">/ ${num(goalT.kcal)} kcal</span></div>
-        <div class="grid-3" style="margin-top:10px">
-          ${[['P', tot.p, goalT.protein], ['C', tot.c, goalT.carbs], ['G', tot.f, goalT.fat]].map(([l, v, g]) => html`
-            <div><div class="mono" style="font-weight:700;font-size:18px">${num(v)}g</div><div class="eyebrow">${l} · meta ${num(g)}</div></div>
-          `)}
-        </div>
-      </div>
-      ${plan.version === 3 && plan.solver !== 2 && html`<div class="callout small" style="border-left-color:var(--accent)">A Nutri ficou mais precisa nas quantidades. <button class="link-btn" onClick=${regen}>Recalcular meu plano</button> para tudo bater com suas metas.</div>`}
-      ${outdated && html`<div class="callout warn small">Suas metas mudaram desde que o plano foi gerado. <button class="link-btn" onClick=${regen}>Recalcular</button></div>`}
-      ${dev > 0.1 && html`<div class="callout warn small">Com essas escolhas o plano ficou ${Math.round(dev * 100)}% fora de alguma meta. Mais refeições ou menos restrições de proteína ajudam.</div>`}
-      ${plan.notes && html`
-        <div class="card nutri-card">
-          <div class="row" style="gap:10px;align-items:flex-start">
-            <span class="nutri-avatar">🥗</span>
-            <div class="grow stack-sm">
-              <div class="eyebrow">Análise da Nutri</div>
-              <ul class="nutri-list">${plan.notes.why.map((x) => html`<li>${x}</li>`)}</ul>
-              <details><summary class="small"><b>Dicas para seguir o plano</b></summary><ul class="nutri-list" style="margin-top:6px">${plan.notes.tips.map((x) => html`<li>${x}</li>`)}</ul></details>
-            </div>
-          </div>
-        </div>`}
-      ${plan.meals.map((m) => {
-        const mt = sumMacros(m.items);
-        const opts = m.options ?? [];
-        const opt = opts[m.choice ?? 0];
-        return html`
-          <div class="meal" key=${m.key}>
-            <div class="meal-head">
-              <h3>${m.when ? html`<span class="mono tiny muted">${m.when}</span> ` : ''}${MEALS.find((x) => x.key === m.key).label}</h3>
-              ${m.badge && html`<span class="tag acc">${m.badge}</span>`}
-              <span class="mono tiny">${num(mt.kcal)} kcal · ${num(mt.p)}P · ${num(mt.c)}C · ${num(mt.f)}G</span>
-            </div>
-            ${opts.length > 1 && html`
-              <div class="opt-row">
-                ${opts.map((o, oi) => html`<button class=${`chip ${(m.choice ?? 0) === oi ? 'on' : ''}`} onClick=${() => chooseOption(m.key, oi)}>Opção ${oi + 1}</button>`)}
-              </div>
-            `}
-            ${m.name && html`<div class="meal-name">${m.name}${opt?.time ? html` <span class="mono tiny muted">· ⏱ ${opt.time} min</span>` : ''}</div>`}
-            ${m.items.map((it, i) => {
-              const f = getFood(it.foodId);
-              const hm = houseMeasure(it.foodId, it.g);
-              return html`
-                <div class="food-li" key=${i}>
-                  <div class="grow"><div class="t">${it.add ? html`<span class="tag acc" title="Somado pela Nutri para fechar seus macros">+ ajuste</span> ` : ''}${hm ? html`<b>${hm}</b> · ` : ''}${f.name}</div><div class="s">${num(it.g)} g · ${fmtMacros(macrosFor(f, it.g))}</div></div>
-                  <button class="x-btn" aria-label="Substituir" title="Substituir" onClick=${() => openSubstitutes(m.key, i, it)}><${Icon} name="swap" size="14" /></button>
-                </div>
-              `;
-            })}
-            ${m.items.some((it) => it.add) && html`<p class="tiny muted" style="margin-top:6px">“+ ajuste”: a Nutri somou esse alimento para a refeição bater seus macros.</p>`}
-            ${showRecipes && opt?.recipe?.length > 0 && html`
-              <details class="recipe">
-                <summary>Modo de preparo</summary>
-                <ol>${opt.recipe.map((r) => html`<li>${r}</li>`)}</ol>
-              </details>`}
-          </div>
-        `;
-      })}
-      <button class="btn primary" onClick=${() => applyPlan(plan, today)}><${Icon} name="copy" />Aplicar ao diário de hoje</button>
-      <button class="btn" onClick=${() => openShoppingList(plan)}><${Icon} name="diet" />Lista de compras da semana</button>
-      <div class="row">
-        <button class="btn grow" onClick=${regen}>Outras opções</button>
-        <button class="btn grow" onClick=${onRedo}>Refazer perguntas</button>
-      </div>
-      <p class="tiny muted">Porções em peso pronto para consumo (exceto quando indicado “cru”). Valores da TACO/UNICAMP. A Nutri do app é um assistente automático, não substitui um nutricionista — especialmente com condições de saúde específicas.</p>
-    </div>
-  `;
-}
-
-function chooseOption(mealKey, oi) {
-  update((st) => {
-    const m = st.dietPlan.meals.find((x) => x.key === mealKey);
-    const o = m.options?.[oi];
-    if (!o) return;
-    m.choice = oi;
-    m.items = o.items.map((x) => ({ ...x }));
-    m.name = o.name;
-  });
-}
-
-function openSubstitutes(mealKey, idx, item) {
-  const subs = substitutes(item.foodId, item.g);
-  openModal((close) => html`
-    <${Sheet} title="Substituir por" onClose=${close}>
-      <p class="small muted">Quantidades equivalentes no macronutriente principal de <b>${getFood(item.foodId).name}</b> (${item.g} g).</p>
-      <div class="list">
-        ${subs.map((x) => html`
-          <button class="li btnlike" onClick=${() => {
-            update((s) => { const m = s.dietPlan.meals.find((mm) => mm.key === mealKey); m.items[idx] = { foodId: x.foodId, g: x.g }; });
-            close();
-          }}>
-            <div class="grow"><div class="t">${getFood(x.foodId).name}</div><div class="s">${x.g} g · ${fmtMacros(macrosFor(x.foodId, x.g))}</div></div>
-            <${Icon} name="swap" />
-          </button>
-        `)}
-        ${!subs.length && html`<div class="li small muted">Sem substitutos cadastrados para este item.</div>`}
-      </div>
-    <//>
-  `);
-}
-
-// Lista de compras: opções escolhidas × 7 dias, agrupada por tipo de alimento.
-export function shoppingList(plan, days = 7) {
-  const tot = new Map();
-  for (const m of plan.meals) for (const it of m.items) tot.set(it.foodId, (tot.get(it.foodId) ?? 0) + it.g * days);
-  const groups = new Map();
-  for (const [id, g] of tot) {
-    const f = getFood(id);
-    if (!f) continue;
-    const { units, preferred } = unitsFor(f);
-    const u = preferred && units[0];
-    const qty = u ? unitText(Math.ceil(g / u.g), u) : g >= 1000 ? `${String(+(g / 1000).toFixed(1)).replace('.', ',')} kg` : `${Math.round(g / 10) * 10} g`;
-    const cat = f.custom ? 'Outros' : categoryName(f.cat);
-    if (!groups.has(cat)) groups.set(cat, []);
-    groups.get(cat).push({ name: shortName(id), qty });
-  }
-  return [...groups.entries()].map(([cat, items]) => ({ cat, items: items.sort((a, b) => a.name.localeCompare(b.name)) }));
-}
-
-function openShoppingList(plan) {
-  const list = shoppingList(plan);
-  const text = list.map((g) => `${g.cat.toUpperCase()}\n${g.items.map((i) => `- ${i.name}: ${i.qty}`).join('\n')}`).join('\n\n');
-  openModal((close) => html`
-    <${Sheet} title="Lista de compras · 7 dias" onClose=${close} footer=${html`<button class="btn primary block" onClick=${async () => { try { await navigator.clipboard.writeText(text); toast('Lista copiada'); } catch { toast('Não foi possível copiar'); } }}><${Icon} name="copy" />Copiar lista</button>`}>
-      <p class="small muted">Com as opções escolhidas hoje em cada refeição, repetidas por 7 dias. Pesos de alimentos prontos (arroz, feijão e carnes cozidos rendem mais do que o peso cru).</p>
-      ${list.map((g) => html`
-        <div class="stack-sm">
-          <div class="eyebrow">${g.cat}</div>
-          <div class="list">${g.items.map((i) => html`<div class="li"><span class="t grow">${i.name}</span><b class="mono small">${i.qty}</b></div>`)}</div>
-        </div>`)}
-    <//>
-  `);
-}
-
-// --- Questionário em conversa com a Nutri ----------------------------------------------
-
-function NutriChat({ s, initial, onDone, canCancel }) {
-  const [a, setA] = useState(() => ({ ...DEFAULT_ANSWERS, ...(initial ?? {}), goal: s.profile?.goal ?? initial?.goal ?? 'maintain' }));
-  const [step, setStep] = useState(0);
-  const [thinking, setThinking] = useState(false);
-  const cur = STEPS[step];
-  const answer = (k, v) => {
-    setA((o) => ({ ...o, [k]: v }));
-    setStep((i) => i + 1);
-  };
-  const toggle = (k) => setA((o) => {
-    const n = { ...o, [k]: !o[k] };
-    if (k === 'vegan' && n.vegan) n.vegetarian = true;
-    return n;
-  });
-  const toggleDislike = (ids) => setA((o) => {
-    const on = ids.some((id) => o.excluded.includes(id));
-    return { ...o, excluded: on ? o.excluded.filter((x) => !ids.includes(x)) : [...o.excluded, ...ids] };
-  });
-  const finish = () => {
-    setThinking(true);
-    setTimeout(() => {
-      update((st) => {
-        if (st.profile && a.goal && st.profile.goal !== a.goal) st.profile.goal = a.goal;
-      });
-      const st = getState();
-      update((x) => { x.dietPlan = generatePlan(targets(st), { ...a, kg: latestWeight(st) }, Date.now()); });
-      onDone();
-    }, 700);
-  };
-  const tNow = targets(s);
-  return html`
-    <div class="stack">
-      <div class="row-sb">
-        <div class="row" style="gap:10px"><span class="nutri-avatar">🥗</span><div><div class="eyebrow">Nutri FitQuest</div><div class="tiny muted">Seu plano em ~1 minuto</div></div></div>
-        ${canCancel && html`<button class="btn xs" onClick=${onDone}>Cancelar</button>`}
-      </div>
-      <div class="xp-bar" style="height:10px"><i style=${`width:${Math.round((Math.min(step, STEPS.length) / STEPS.length) * 100)}%`}></i></div>
-      <div class="chat">
-        ${STEPS.slice(0, step).map((st, i) => html`
-          <div class="bubble bot small">${st.ask}</div>
-          <button class="bubble me" title="Alterar" onClick=${() => setStep(i)}>${optLabel(st, st.id === 'restrictions' || st.id === 'dislikes' ? null : a[st.id], a)} <span class="tiny">✎</span></button>
-        `)}
-        ${cur && html`<div class="bubble bot">${cur.ask}</div>`}
-        ${cur?.id === 'goal' && s.manualTargets && html`<div class="tiny muted">Você usa metas manuais (${num(tNow.kcal)} kcal) — o objetivo muda só o estilo das refeições.</div>`}
-        ${step >= STEPS.length && !thinking && html`
-          <div class="bubble bot">Perfeito! Vou montar ${a.meals} refeições no estilo <b>${DIET_STYLES[a.style].label.toLowerCase()}</b>, com 3 opções equivalentes em cada uma${a.recipes ? ' e o modo de preparo' : ''}.</div>`}
-        ${thinking && html`<div class="bubble bot typing"><i></i><i></i><i></i></div>`}
-      </div>
-
-      ${cur?.opts && html`
-        <div class=${`answer-grid ${cur.opts.some((o) => o[2]) ? 'with-hint' : ''}`}>
-          ${cur.opts.map(([v, l, hint]) => html`
-            <button class=${`answer ${a[cur.id] === v ? 'on' : ''}`} onClick=${() => answer(cur.id, v)}><b>${l}</b>${hint && html`<span>${hint}</span>`}</button>`)}
-        </div>`}
-      ${cur?.style && html`
-        <div class="answer-grid with-hint">
-          ${Object.entries(DIET_STYLES).map(([k, st]) => html`
-            <button class=${`answer ${a.style === k ? 'on' : ''}`} onClick=${() => { if (k === 'vegana') setA((o) => ({ ...o, vegan: true, vegetarian: true })); if (k === 'vegetariana') setA((o) => ({ ...o, vegetarian: true })); answer('style', k); }}>
-              <b>${st.emoji} ${st.label}</b><span>${st.desc}</span>
-            </button>`)}
-        </div>`}
-      ${cur?.multi && html`
-        <div class="chips">${cur.multi.map(([k, l]) => html`<button class=${`chip ${a[k] ? 'on' : ''}`} onClick=${() => toggle(k)}>${l}</button>`)}</div>
-        <button class="btn primary" onClick=${() => setStep((i) => i + 1)}>${RESTRICTIONS.some(([k]) => a[k]) ? 'Continuar' : 'Nenhuma, continuar'}</button>`}
-      ${cur?.dislikes && html`
-        <div class="chips">${DISLIKES.map(([l, ids]) => html`<button class=${`chip ${ids.some((id) => a.excluded.includes(id)) ? 'on' : ''}`} onClick=${() => toggleDislike(ids)}>${l}</button>`)}</div>
-        <button class="btn primary" onClick=${() => setStep((i) => i + 1)}>${a.excluded.length ? 'Continuar' : 'Como de tudo, continuar'}</button>`}
-      ${step >= STEPS.length && html`
-        <button class="btn primary" disabled=${thinking} onClick=${finish}><${Icon} name="bolt" />${thinking ? 'Montando seu plano…' : 'Montar meu plano'}</button>`}
-      ${step > 0 && !thinking && html`<button class="btn ghost sm" onClick=${() => setStep((i) => i - 1)}>← Voltar</button>`}
-    </div>
-  `;
-}
-
-// --- Metas ---------------------------------------------------------------------------
-
-function TargetsTab({ s }) {
-  const auto = autoTargets(s);
-  const t = targets(s);
-  const p = s.profile;
-  const [manual, setManual] = useState(s.manualTargets ?? { kcal: auto.kcal, protein: auto.protein, carbs: auto.carbs, fat: auto.fat, water: auto.water });
-  const setProfile = (k, v) => update((st) => { st.profile[k] = v; });
-  const bf = currentBf(s);
-  return html`
-    <div class="stack">
-      <div class="card">
-        <div class="card-title"><h3 class="up">Cálculo automático</h3>${!s.manualTargets && html`<span class="tag acc">Ativo</span>`}</div>
-        <dl class="kv">
-          <dt>Peso atual</dt><dd>${num(latestWeight(s), 1)} kg</dd>
-          <dt>% gordura</dt><dd>${bf != null ? `${num(bf, 1)}%` : '— (faça uma avaliação)'}</dd>
-          <dt>TMB (${bf != null ? 'Katch-McArdle' : 'Mifflin-St Jeor'})</dt><dd>${num(auto.bmr)} kcal</dd>
-          <dt>Gasto total (×${ACTIVITY[p.activity].factor})</dt><dd>${num(auto.tdee)} kcal</dd>
-          <dt>Ajuste do objetivo</dt><dd>${GOALS[p.goal].kcalAdj > 0 ? '+' : ''}${Math.round(GOALS[p.goal].kcalAdj * 100)}%</dd>
-          <dt><b>Meta</b></dt><dd>${num(auto.kcal)} kcal</dd>
-          <dt>Proteína (${GOALS[p.goal].proteinPerKg} g/kg${bf != null ? ' ajustado' : ''})</dt><dd>${auto.protein} g</dd>
-          <dt>Gordura (25% / mín. 0,6 g/kg)</dt><dd>${auto.fat} g</dd>
-          <dt>Carboidrato (restante)</dt><dd>${auto.carbs} g</dd>
-          <dt>Água (35 ml/kg)</dt><dd>${num(auto.water)} ml</dd>
-        </dl>
-      </div>
-      <${Field} label="Objetivo">
-        <div class="choice-grid">
-          ${Object.entries(GOALS).map(([k, g]) => html`<button class=${`choice ${p.goal === k ? 'on' : ''}`} onClick=${() => setProfile('goal', k)}><b>${g.label}</b><small>${g.hint}</small></button>`)}
-        </div>
-      <//>
-      <${Field} label="Nível de atividade">
-        <select class="input" value=${p.activity} onChange=${(e) => setProfile('activity', e.target.value)}>
-          ${Object.entries(ACTIVITY).map(([k, a]) => html`<option value=${k}>${a.label} — ${a.hint}</option>`)}
-        </select>
-      <//>
-      <div class="card stack-sm">
-        <div class="card-title" style="margin:0"><h3 class="up">Metas manuais</h3>${s.manualTargets && html`<span class="tag acc">Ativo</span>`}</div>
-        <p class="small muted">Use se seu nutricionista definiu valores. As calorias são recalculadas a partir dos macros.</p>
-        <div class="grid-3">
-          <${Field} label="Prot (g)"><${NumInput} value=${manual.protein} onInput=${(v) => setManual({ ...manual, protein: v })} /><//>
-          <${Field} label="Carb (g)"><${NumInput} value=${manual.carbs} onInput=${(v) => setManual({ ...manual, carbs: v })} /><//>
-          <${Field} label="Gord (g)"><${NumInput} value=${manual.fat} onInput=${(v) => setManual({ ...manual, fat: v })} /><//>
-        </div>
-        <${Field} label="Água (ml)"><${NumInput} value=${manual.water} onInput=${(v) => setManual({ ...manual, water: v })} /><//>
-        <div class="mono small">= ${num(kcalFromMacros(manual.protein || 0, manual.carbs || 0, manual.fat || 0))} kcal</div>
-        <div class="row">
-          ${s.manualTargets && html`<button class="btn" onClick=${() => update((st) => { st.manualTargets = null; })}>Voltar ao automático</button>`}
-          <button class="btn dark grow" onClick=${() => {
-            update((st) => { st.manualTargets = { ...manual, kcal: kcalFromMacros(manual.protein || 0, manual.carbs || 0, manual.fat || 0) }; });
-            toast('Metas manuais salvas');
-          }}>Salvar manuais</button>
-        </div>
-      </div>
-      <p class="tiny muted">Em uso agora: <b class="mono">${num(t.kcal)} kcal · P ${t.protein} · C ${t.carbs} · G ${t.fat}</b></p>
-    </div>
   `;
 }
 

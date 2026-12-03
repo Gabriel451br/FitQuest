@@ -78,22 +78,10 @@ function addToStore(t) {
 
 // --- Telas -------------------------------------------------------------------------------
 
-export function ProgramsHub({ s, children }) {
-  const [view, setView] = useState('loja');
-  return html`
-    <div class="stack">
-      <div class="seg">
-        <button class=${view === 'loja' ? 'on' : ''} onClick=${() => setView('loja')}>Loja</button>
-        <button class=${view === 'meus' ? 'on' : ''} onClick=${() => setView('meus')}>Meus programas (${(s.programs ?? []).length})</button>
-      </div>
-      ${view === 'loja' ? html`<${StoreTab} s=${s} />` : children}
-    </div>
-  `;
-}
+const FILTERS = [['todos', 'Todos'], ['hipertrofia', 'Hipertrofia'], ['forca', 'Força'], ['strongman', 'Strongman'], ['jiu-jitsu', 'Jiu-Jitsu'], ['iniciante', 'Iniciante'], ['meus', 'Meus']];
 
-const FILTERS = [['todos', 'Todos'], ['forca', 'Força'], ['hipertrofia', 'Hipertrofia'], ['strongman', 'Strongman'], ['jiu-jitsu', 'Jiu-Jitsu'], ['iniciante', 'Iniciante'], ['meus', 'Cadastrados por mim']];
-
-function StoreTab({ s }) {
+// Loja em lista compacta (aba Programas, abaixo de "Meus programas").
+export function StoreSection({ s }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState('todos');
   const cat = storeCatalog(s);
@@ -104,44 +92,35 @@ function StoreTab({ s }) {
     return !q || n.includes(q.toLowerCase());
   });
   return html`
-    <div class="stack">
+    <section class="tr-sec">
+      <div class="tr-sec-head"><h3>Loja de programas</h3></div>
       <input class="input" type="search" placeholder="Buscar programa…" value=${q} onInput=${(e) => setQ(e.target.value)} />
       <div class="chips" style="flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px">
         ${FILTERS.map(([k, l]) => html`<button class=${`chip ${f === k ? 'on' : ''}`} style="white-space:nowrap" onClick=${() => setF(k)}>${l}</button>`)}
       </div>
-      <div class="store-grid">
-        ${list.map(([key, t]) => html`<${StoreCard} key=${key} k=${key} t=${t} s=${s} />`)}
+      <div class="tr-list">
+        ${list.map(([key, t]) => html`<${StoreRow} key=${key} k=${key} t=${t} s=${s} />`)}
+        ${!list.length && html`<p class="tr-empty">Nada encontrado.</p>`}
       </div>
-      ${!list.length && html`<${Empty} title="Nada encontrado" text="Tente outro filtro ou cadastre um programa seu na loja." />`}
-      <div class="card stack-sm">
-        <h3 class="up">Cadastrar na loja</h3>
-        <p class="small muted">Publique um programa seu para reutilizar quando quiser, ou importe um programa que alguém compartilhou com você por código.</p>
-        <div class="row wrap">
-          <button class="btn sm" onClick=${() => openPublish()}><${Icon} name="upload" size="16" />Publicar programa meu</button>
-          <button class="btn sm" onClick=${() => openImport()}><${Icon} name="download" size="16" />Importar código</button>
-        </div>
+      <div class="row wrap" style="gap:6px">
+        <button class="tr-link" onClick=${() => openPublish()}><${Icon} name="upload" size="14" />Publicar programa meu</button>
+        <button class="tr-link" onClick=${() => openImport()}><${Icon} name="download" size="14" />Importar código</button>
       </div>
-    </div>
+    </section>
   `;
 }
 
-function StoreCard({ k, t, s }) {
+function StoreRow({ k, t, s }) {
   const inst = installedOf(s, k);
   const on = inst && s.activeProgramId === inst.id;
   return html`
-    <button class="store-card" onClick=${() => openStoreProgram(k)}>
-      <div class="store-cover" style=${`--cover:${t.cover ?? '#0b0b0b'}`}>
-        <span class="store-author">${t.author ?? ''}</span>
-        <b>${t.name}</b>
-        ${on ? html`<span class="tag acc">Seguindo</span>` : inst ? html`<span class="tag">Adicionado</span>` : t.custom ? html`<span class="tag">Meu</span>` : ''}
-      </div>
-      <div class="store-body">
-        ${t.tagline && html`<p class="small">${t.tagline}</p>`}
-        <div class="store-stats">
-          <span><b>${totalWeeks(t)}</b> sem.</span><span><b>${t.days ?? '—'}</b>×/sem.</span><span><b>${t.sessionMin ?? '—'}</b> min</span><span>${t.level ?? ''}</span>
-        </div>
-        <div class="row wrap" style="gap:4px">${(t.goals ?? []).slice(0, 3).map((g) => html`<span class="tag">${GOAL_LABEL[g] ?? g}</span>`)}</div>
-      </div>
+    <button class="tr-hist store-row" onClick=${() => openStoreProgram(k)}>
+      <span class="tr-cover" style=${`--cover:${t.cover ?? '#0b0b0b'}`}></span>
+      <span class="grow">
+        <span class="tr-row-t">${t.name}${on ? html`<i class="tr-dot"></i>` : ''}</span>
+        <span class="tr-row-s">${totalWeeks(t)} sem · ${t.days ?? '—'}×/sem · ${t.sessionMin ?? '—'} min · ${t.level ?? ''}${inst && !on ? ' · adicionado' : ''}</span>
+      </span>
+      <${Icon} name="chev" size="16" />
     </button>
   `;
 }
@@ -311,17 +290,5 @@ function Import({ close }) {
       <p class="small muted">Cole o código que começa com <b class="mono">FQP1:</b>.</p>
       <textarea class="input mono" rows="6" value=${code} onInput=${(e) => setCode(e.target.value)} placeholder="FQP1:…"></textarea>
     <//>
-  `;
-}
-
-// Vitrine na aba Hoje quando não há programa ativo.
-export function StoreTeaser({ s }) {
-  const cat = storeCatalog(s);
-  const featured = ['tronco-arvore', 'dad-strength'].filter((k) => cat[k]);
-  return html`
-    <div class="stack-sm">
-      <div class="section-head"><h3 class="up">Siga um programa</h3></div>
-      <div class="store-grid">${featured.map((k) => html`<${StoreCard} key=${k} k=${k} t=${cat[k]} s=${s} />`)}</div>
-    </div>
   `;
 }

@@ -5,6 +5,7 @@
 import { finishedSessions, exerciseById } from './selectors.js';
 import { parseRepRange, setKind } from './training.js';
 import { SCHEMES } from './periodization.js';
+import { caliSuggestion } from './calisthenics.js';
 
 export const BLOCK_GOALS = {
   forca: 'Força',
@@ -22,6 +23,7 @@ export const PROGRESSIONS = {
   linear: { label: 'Linear', short: 'Linear', desc: 'Completou todas as séries e reps → +carga na próxima sessão.' },
   rpe: { label: 'Autorregulada (RPE)', short: 'RPE', desc: 'Ajusta a carga pelo RPE da última vez: abaixo do alvo sobe, acima desce.' },
   explosive: { label: 'Explosivos', short: 'Explosivo', desc: 'Poucas reps rápidas, sem falha. Só sobe a carga quando a execução estiver consistente.' },
+  cali: { label: 'Calistenia (escada de variações)', short: 'Cali', desc: '+1 rep por série a cada treino. Fez o topo da faixa em todas as séries → sobe para a variação mais difícil; no topo da escada, coloca peso na mochila. Muito abaixo da faixa → volta um degrau.' },
   hd: { label: 'Heavy Duty (1 série até a falha)', short: 'HD', desc: 'Estilo Dorian Yates: 1–2 aquecimentos e uma única série até a falha. Carga sobe toda semana: +2,5% se ficou na faixa de reps, +5% se bateu o topo; abaixo da faixa mantém, 3+ reps abaixo reduz 5%.' },
   // por %RM / RPE (cargas calculadas pelo 1RM): %RM linear, 5/3/1, Juggernaut, autorregulada (Haack)
   ...SCHEMES,
@@ -86,8 +88,9 @@ const round = (kg, step = 1) => Math.round(kg / step) * step;
  * last: { sets: [{kg, reps, rpe, kind}] } (séries válidas da última vez)
  * Retorna { kg, reps, backoffKg?, text }.
  */
-export function suggestProgression(prog, last, repRange, { step = 2.5, targetRpe = null } = {}) {
+export function suggestProgression(prog, last, repRange, { step = 2.5, targetRpe = null, next = null, bw = null } = {}) {
   if (!last?.sets?.length) return null;
+  if (prog === 'cali') return caliSuggestion(last, repRange, { next, bw });
   const range = parseRepRange(repRange);
   const sets = last.sets;
   const kgs = sets.map((x) => Number(x.kg) || 0);

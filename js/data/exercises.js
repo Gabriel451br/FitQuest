@@ -1,4 +1,5 @@
 // Grupos musculares e biblioteca base de exercícios.
+import { CALI_RAW } from './calisthenics.js';
 // Séries contam 1.0 para o grupo primário e 0.5 para cada secundário no volume semanal.
 
 export const MUSCLES = {
@@ -139,7 +140,8 @@ const RAW = [
   ['prancha-lateral', 'Prancha lateral (s)', 'abdomen', []],
 ];
 
-export const BASE_EXERCISES = RAW.map(([id, name, primary, secondary]) => ({ id, name, primary, secondary }));
+const RAW_IDS = new Set(RAW.map((r) => r[0]));
+export const BASE_EXERCISES = [...RAW, ...CALI_RAW.filter((r) => !RAW_IDS.has(r[0]))].map(([id, name, primary, secondary]) => ({ id, name, primary, secondary }));
 
 // Modelos de divisão prontos para começar rápido.
 export const SPLIT_TEMPLATES = {

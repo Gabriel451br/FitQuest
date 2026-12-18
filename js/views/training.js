@@ -6,6 +6,7 @@ import { Icon } from '../ui.js';
 import { startSession, nextWorkout } from '../actions.js';
 import { ACTIVITIES, isCardio, sessionType } from '../cardio.js';
 import { CardioHome, CardioLive } from './cardio.js';
+import { CaliHome } from './cali.js';
 import { ProgramCard, MyPrograms } from './programs.js';
 import { StoreSection } from './store.js';
 import { RoutinesSection } from './routines.js';
@@ -29,7 +30,7 @@ export function TrainingView({ s, params, today }) {
 const TABS = [['treinar', 'Treinar'], ['programas', 'Programas'], ['historico', 'Histórico']];
 
 function TrainingHome({ s, today, tab }) {
-  const cat = s.settings.trainCat && ACTIVITIES[s.settings.trainCat] ? s.settings.trainCat : 'strength';
+  const cat = s.settings.trainCat && (ACTIVITIES[s.settings.trainCat] || s.settings.trainCat === 'cali') ? s.settings.trainCat : 'strength';
   const setCat = (c) => update((st) => { st.settings.trainCat = c; });
   const active = s.sessions.find((x) => x.id === s.activeSessionId && !x.finishedAt);
   return html`
@@ -41,9 +42,12 @@ function TrainingHome({ s, today, tab }) {
           <button role="tab" aria-selected=${cat === k} class=${`cat ${cat === k ? 'on' : ''}`} onClick=${() => setCat(k)}>
             <${Icon} name=${a.icon} /><span>${a.short}</span>
           </button>
-        `)}
+        `).flatMap((b, i) => (i === 0 ? [b, html`
+          <button role="tab" aria-selected=${cat === 'cali'} class=${`cat ${cat === 'cali' ? 'on' : ''}`} onClick=${() => setCat('cali')}>
+            <${Icon} name="home" /><span>Calistenia</span>
+          </button>`] : [b]))}
       </div>
-      ${cat === 'strength'
+      ${cat === 'cali' ? html`<${CaliHome} s=${s} today=${today} />` : cat === 'strength'
         ? html`
           <div class="tabs" role="tablist">
             ${TABS.map(([k, l]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => go(k === 'treinar' ? 'treino' : `treino/${k}`)}>${l}</button>`)}
@@ -70,10 +74,17 @@ function ActiveBanner({ ses }) {
 
 function TrainTab({ s, today }) {
   const prog = activeProgram(s);
-  const nw = prog ? null : nextWorkout(s);
+  const cali = prog?.kind === 'cali';
+  const nw = prog && !cali ? null : nextWorkout(s);
   return html`
     <div class="stack">
-      ${prog
+      ${cali
+        ? html`
+          <button class="tr-hint" onClick=${() => update((st) => { st.settings.trainCat = 'cali'; })}>
+            <span class="grow"><b>Seguindo: calistenia</b><span class="tr-row-s">Seu programa ativo está na categoria Calistenia. Para voltar a um programa de musculação, siga-o em Programas.</span></span>
+            <${Icon} name="chev" />
+          </button>`
+        : prog
         ? html`<${ProgramCard} s=${s} today=${today} />`
         : html`
           <button class="tr-hint" onClick=${() => go('treino/programas')}>

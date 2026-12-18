@@ -220,7 +220,7 @@ function ExerciseCard({ s, ses, ex, idx, guide }) {
   const ref = oneRmRef(s, ex.exId);
   const step = loadStep(s, ex.exId);
   const rpeT = ex.targetRpe ?? (guide?.rpe ? Number(String(guide.rpe).split('-').pop()) : null);
-  const sug0 = ex.rx && ref > 0 ? null : ex.prog ? suggestProgression(ex.prog, last, ex.target, { step, targetRpe: rpeT }) : suggestNext(last, ex.target);
+  const sug0 = ex.rx && ref > 0 ? null : ex.prog ? suggestProgression(ex.prog, last, ex.target, { step, targetRpe: rpeT, next: ex.next, bw: [...s.weights].pop()?.kg }) : suggestNext(last, ex.target);
   const fine = step >= 5 ? 2.5 : 1;
   const dl = (kg) => Math.round((kg * 0.9) / fine) * fine;
   const sug = ses.deload && sug0 && last ? { ...sug0, kg: dl(last.topKg), backoffKg: sug0.backoffKg ? dl(sug0.backoffKg) : null, text: `Deload: ~${dl(last.topKg)} kg (−10%), longe da falha` } : sug0;
@@ -295,7 +295,7 @@ function ExerciseCard({ s, ses, ex, idx, guide }) {
         </button>`}
       <table class="tw-sets">
         <thead><tr>
-          <th>Série</th><th class="prev">Anterior</th><th>Kg</th><th>Reps</th>
+          <th>Série</th><th class="prev">Anterior</th><th>${ex.prog === 'cali' ? '+Kg' : 'Kg'}</th><th>${/\ds$/.test(String(ex.target ?? '')) ? 'Seg' : 'Reps'}</th>
           ${mode === 'rpe' && html`<th>RPE</th>`}
           ${mode === 'pct' && html`<th>%</th>`}
           <th></th>

@@ -10,6 +10,8 @@ import { activeProgram, blockProgress, deloadSets, loadStep, suggestProgression 
 import { isScheme, prescribe, prescribedSets, heavyDutySets } from './periodization.js';
 import { oneRmRef, lastPerformance } from './training.js';
 import { installInto } from './data/programs.js';
+import { caliAdvance, caliProgramOf, stepFrom, repsFor, varName } from './calisthenics.js';
+import { VAR } from './data/calisthenics.js';
 
 export function addWater(date, ml) {
   update((s) => {
@@ -144,6 +146,7 @@ export function startSession(workout, date = dateKey()) {
   const week = inBlock ? Math.min(bp.week, bp.weeks) : 1;
   const rpeWeek = inBlock && bp.guide.rpe ? Number(String(bp.guide.rpe).split('-').pop()) : null;
   const prevSameWorkout = workout ? finishedSessions(s).filter((x) => x.workoutId === workout.id && x.note).pop() : null;
+  const persist = [];
   update((st) => {
     st.sessions.push({
       id,
@@ -188,6 +191,27 @@ export function startSession(workout, date = dateKey()) {
             sets: heavyDutySets(e, { deload, rp: inBlock && !!bp.guide.rp, drop: inBlock && !!bp.guide.drop, toFailure: !rpeWeek || rpeWeek >= 10, kg: (deload ? lp?.topKg : sug?.kg) || null, step: step >= 5 ? 2.5 : 1 }),
           };
         }
+        if (prog === 'cali') {
+          // calistenia: bateu o topo da faixa → já começa na variação seguinte da escada
+          const cp = caliProgramOf(s, workout.id);
+          const eq = cp?.cali?.eq ?? [];
+          let exId = e.exId; let reps = e.reps; let cue = e.note ?? ''; let level = null;
+          const adv = !deload && caliAdvance(e.exId, lastPerformance(s, e.exId), e.reps, n, eq);
+          if (adv) {
+            reps = repsFor(cp?.cali?.goal, adv.exId, e.exId, e.reps);
+            exId = adv.exId; cue = VAR[exId]?.cue ?? '';
+            level = adv.dir > 0 ? `Subiu de nível: ${varName(exId)} (${adv.reason.toLowerCase()} em ${varName(e.exId)})` : `Voltou um degrau: ${varName(exId)} (${adv.reason.toLowerCase()})`;
+            persist.push({ from: e.exId, to: exId, reps, cue });
+          }
+          const next = stepFrom(exId, eq, 1);
+          return {
+            exId, target: reps, targetRpe: null, targetPct: null, targetKg: null,
+            rest: e.rest ?? 90, cue: level ? `${level}. ${cue}` : cue, prog, fam: e.fam ?? null, next: next ? varName(next) : null,
+            ...(e.section ? { section: e.section } : {}), ...(e.optional ? { optional: true } : {}), ...(e.superset ? { superset: e.superset } : {}),
+            note: lastExerciseNote(s, exId),
+            sets: Array.from({ length: n }, () => ({ kg: null, reps: null, rpe: null, pct: null, done: false, kind: 'work', auto: { kg: true, pct: true } })),
+          };
+        }
         return {
           exId: e.exId,
           target: e.reps,
@@ -204,6 +228,12 @@ export function startSession(workout, date = dateKey()) {
       }),
     });
     st.activeSessionId = id;
+    // calistenia: a variação nova fica salva no treino (vale para as próximas vezes)
+    const w = persist.length && st.workouts.find((x) => x.id === workout.id);
+    for (const c of w ? persist : []) {
+      const ex = w.exercises.find((x) => x.exId === c.from);
+      if (ex) Object.assign(ex, { exId: c.to, reps: c.reps, note: c.cue });
+    }
   });
   location.hash = '#/treino/sessao';
 }

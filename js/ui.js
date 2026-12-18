@@ -6,6 +6,7 @@ import { num, clamp, toNum } from './util.js';
 const PATHS = {
   today: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4',
   train: 'M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12',
+  home: 'M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6',
   diet: 'M7 3v8a3 3 0 0 0 3 3v7M10 3v6M4 3v6a3 3 0 0 0 3 3M17 3c-2 0-3 3-3 6s1 4 3 4v8',
   body: 'M12 4a2 2 0 1 0 0 .01M7 8h10l-2 6v7M9 14v7M7 8l-2 5M17 8l2 5',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v2a3 3 0 0 0 4 3M16 6h4v2a3 3 0 0 1-4 3M12 13v4M8 20h8M9 17h6v3H9z',

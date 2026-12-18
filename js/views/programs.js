@@ -28,8 +28,8 @@ function WeekBar({ block, week }) {
 
 // --- Card do programa ativo (aba Treinar) -----------------------------------------------------
 
-export function ProgramCard({ s, today }) {
-  const p = activeProgram(s);
+export function ProgramCard({ s, today, program }) {
+  const p = program ?? activeProgram(s);
   if (!p) return null;
   const bp = blockProgress(s, p);
   if (!bp) return null;
@@ -72,7 +72,7 @@ export function ProgramCard({ s, today }) {
 // --- Meus programas (aba Programas) -------------------------------------------------------
 
 export function MyPrograms({ s }) {
-  const list = s.programs ?? [];
+  const list = (s.programs ?? []).filter((p) => p.kind !== 'cali'); // calistenia fica na própria categoria
   return html`
     <section class="tr-sec">
       <div class="tr-sec-head">

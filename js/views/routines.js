@@ -58,9 +58,9 @@ export function RoutinesSection({ s, today, nextId }) {
   const [reorder, setReorder] = useState(false);
   const [open, setOpen] = useState(null);
   const [newFolder, setNewFolder] = useState(null);
-  const all = s.workouts.filter((w) => (w.type ?? 'strength') === 'strength');
+  const all = s.workouts.filter((w) => (w.type ?? 'strength') === 'strength' && w.kind !== 'cali');
   const loose = all.filter((w) => !w.folderId);
-  const folders = [...(s.workoutFolders ?? []), { id: ARCHIVE, name: 'Arquivados', archive: true }]
+  const folders = [...(s.workoutFolders ?? []).filter((f) => f.kind !== 'cali'), { id: ARCHIVE, name: 'Arquivados', archive: true }]
     .map((f) => ({ ...f, items: all.filter((w) => w.folderId === f.id) }))
     .filter((f) => !f.archive || f.items.length);
   return html`

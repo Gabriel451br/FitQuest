@@ -1,5 +1,5 @@
-// TREINO: três abas — Treinar (programa + rotinas), Programas (meus + loja) e Histórico
-// (treinos + progresso por exercício). A sessão em andamento fica em workout.js.
+// TREINO: categorias — Geral (painel de todas as modalidades + periodização), Musculação
+// (Treinar · Montar · Histórico), Calistenia e cardio. A sessão em andamento fica em workout.js.
 import { html, useState } from '../lib.js';
 import { update } from '../store.js';
 import { Icon } from '../ui.js';
@@ -7,8 +7,9 @@ import { startSession, nextWorkout } from '../actions.js';
 import { ACTIVITIES, isCardio, sessionType } from '../cardio.js';
 import { CardioHome, CardioLive } from './cardio.js';
 import { CaliHome } from './cali.js';
-import { ProgramCard, MyPrograms } from './programs.js';
-import { StoreSection } from './store.js';
+import { BuildTab } from './builder.js';
+import { OverviewHome } from './overview.js';
+import { ProgramCard } from './programs.js';
 import { RoutinesSection } from './routines.js';
 import { SessionView } from './workout.js';
 import { HistoryTab } from './progress.js';
@@ -23,14 +24,18 @@ export function TrainingView({ s, params, today }) {
     if (ses && isCardio(ses)) return html`<${CardioLive} s=${s} ses=${ses} />`;
     if (ses) return html`<${SessionView} s=${s} ses=${ses} />`;
   }
-  const tab = ['programas', 'historico'].includes(params[0]) ? params[0] : 'treinar';
+  const tab = ['montar', 'historico', 'programas'].includes(params[0]) ? params[0] : 'treinar';
   return html`<${TrainingHome} s=${s} today=${today} tab=${tab} />`;
 }
 
-const TABS = [['treinar', 'Treinar'], ['programas', 'Programas'], ['historico', 'Histórico']];
+const TABS = [['treinar', 'Treinar'], ['montar', 'Montar'], ['historico', 'Histórico']];
+const EXTRA_CATS = { geral: { label: 'Geral', short: 'Geral', icon: 'chart' }, cali: { label: 'Calistenia', short: 'Calistenia', icon: 'home' } };
+
+const CAT_ORDER = [['geral', EXTRA_CATS.geral], ['strength', ACTIVITIES.strength], ['cali', EXTRA_CATS.cali], ...Object.entries(ACTIVITIES).filter(([k]) => k !== 'strength')];
 
 function TrainingHome({ s, today, tab }) {
-  const cat = s.settings.trainCat && (ACTIVITIES[s.settings.trainCat] || s.settings.trainCat === 'cali') ? s.settings.trainCat : 'strength';
+  // links antigos para "Programas" abrem o painel Geral (periodização)
+  const cat = tab === 'programas' ? 'geral' : s.settings.trainCat && (ACTIVITIES[s.settings.trainCat] || EXTRA_CATS[s.settings.trainCat]) ? s.settings.trainCat : 'strength';
   const setCat = (c) => update((st) => { st.settings.trainCat = c; });
   const active = s.sessions.find((x) => x.id === s.activeSessionId && !x.finishedAt);
   return html`
@@ -38,22 +43,19 @@ function TrainingHome({ s, today, tab }) {
       <div class="page-head"><h1>Treino</h1></div>
       ${active && html`<${ActiveBanner} ses=${active} />`}
       <div class="cat-row" role="tablist" aria-label="Categoria de treino">
-        ${Object.entries(ACTIVITIES).map(([k, a]) => html`
-          <button role="tab" aria-selected=${cat === k} class=${`cat ${cat === k ? 'on' : ''}`} onClick=${() => setCat(k)}>
+        ${CAT_ORDER.map(([k, a]) => html`
+          <button role="tab" key=${k} aria-selected=${cat === k} class=${`cat ${cat === k ? 'on' : ''}`} onClick=${() => { setCat(k); if (tab === 'programas') go('treino'); }}>
             <${Icon} name=${a.icon} /><span>${a.short}</span>
           </button>
-        `).flatMap((b, i) => (i === 0 ? [b, html`
-          <button role="tab" aria-selected=${cat === 'cali'} class=${`cat ${cat === 'cali' ? 'on' : ''}`} onClick=${() => setCat('cali')}>
-            <${Icon} name="home" /><span>Calistenia</span>
-          </button>`] : [b]))}
+        `)}
       </div>
-      ${cat === 'cali' ? html`<${CaliHome} s=${s} today=${today} />` : cat === 'strength'
+      ${cat === 'geral' ? html`<${OverviewHome} s=${s} today=${today} setCat=${setCat} />` : cat === 'cali' ? html`<${CaliHome} s=${s} today=${today} />` : cat === 'strength'
         ? html`
           <div class="tabs" role="tablist">
             ${TABS.map(([k, l]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => go(k === 'treinar' ? 'treino' : `treino/${k}`)}>${l}</button>`)}
           </div>
           ${tab === 'treinar' && html`<${TrainTab} s=${s} today=${today} />`}
-          ${tab === 'programas' && html`<div class="stack"><${MyPrograms} s=${s} /><${StoreSection} s=${s} /></div>`}
+          ${tab === 'montar' && html`<${BuildTab} s=${s} />`}
           ${tab === 'historico' && html`<${HistoryTab} s=${s} today=${today} />`}
         `
         : html`<${CardioHome} key=${cat} s=${s} type=${cat} today=${today} />`}
@@ -87,8 +89,8 @@ function TrainTab({ s, today }) {
         : prog
         ? html`<${ProgramCard} s=${s} today=${today} />`
         : html`
-          <button class="tr-hint" onClick=${() => go('treino/programas')}>
-            <span class="grow"><b>Siga um programa</b><span class="tr-row-s">Periodização em blocos com cargas e semanas calculadas para você.</span></span>
+          <button class="tr-hint" onClick=${() => go('treino/montar')}>
+            <span class="grow"><b>Monte seu treino</b><span class="tr-row-s">Objetivo, dias, grupos foco e volume por grupo — o app sugere exercícios, intensidade e progressão.</span></span>
             <${Icon} name="chev" />
           </button>`}
       <button class="tr-free" onClick=${() => startSession(null, today)}><${Icon} name="plus" size="18" />Treino livre</button>

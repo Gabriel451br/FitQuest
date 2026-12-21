@@ -35,7 +35,7 @@ function strengthSummary(s, ses) {
   let done = 0, total = 0, vol = 0;
   for (const e of ses.exercises) for (const st of e.sets) {
     total++;
-    if (st.done) { done++; if (setKind(st) !== 'warmup') vol += (Number(st.kg) || 0) * (Number(st.reps) || 0); }
+    if (st.done) { done++; if (!['warmup', 'feeder'].includes(setKind(st))) vol += (Number(st.kg) || 0) * (Number(st.reps) || 0); }
   }
   const cur = ses.exercises.find((e) => e.sets.some((x) => !x.done)) ?? ses.exercises[ses.exercises.length - 1];
   const lines = [];

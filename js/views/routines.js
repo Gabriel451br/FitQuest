@@ -125,10 +125,10 @@ function MoveSheet({ w, close }) {
 
 // --- Modelos prontos (primeiro uso) ----------------------------------------------------------
 
-function openTemplates() {
+export function openTemplates() {
   openModal((close) => html`
     <${Sheet} title="Modelos prontos" onClose=${close}>
-      <p class="small muted">Cria as rotinas de uma divisão clássica. Para periodização em blocos, veja a aba Programas.</p>
+      <p class="small muted">Cria as rotinas de uma divisão clássica. Para periodização em blocos, veja Treino › Geral › Periodização.</p>
       <div class="list">
         ${Object.entries(SPLIT_TEMPLATES).map(([k, t]) => html`
           <button class="li btnlike" onClick=${() => { applyTemplate(k); close(); }}>

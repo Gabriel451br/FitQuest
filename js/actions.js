@@ -10,6 +10,7 @@ import { activeProgram, blockProgress, deloadSets, loadStep, suggestProgression 
 import { isScheme, prescribe, prescribedSets, heavyDutySets } from './periodization.js';
 import { oneRmRef, lastPerformance } from './training.js';
 import { installInto } from './data/programs.js';
+import { expandSets } from './setplan.js';
 import { caliAdvance, caliProgramOf, stepFrom, repsFor, varName } from './calisthenics.js';
 import { VAR } from './data/calisthenics.js';
 
@@ -112,6 +113,9 @@ export function moveWorkout(id, dir) {
   });
 }
 
+// Treinos do montador: aquecimento, feeder e técnicas montam as séries na sessão.
+const hasPlan = (e) => !!(e.warm || e.feed || e.tech);
+
 export function startSession(workout, date = dateKey()) {
   const s = getState();
   if (s.activeSessionId && s.sessions.some((x) => x.id === s.activeSessionId && !x.finishedAt)) {
@@ -174,8 +178,8 @@ export function startSession(workout, date = dateKey()) {
             exId: e.exId, target: e.reps, targetRpe: e.rpe ?? e.targetRpe ?? null, targetPct: null, targetKg: null,
             rest: e.rest ?? 90, cue: e.note ?? '', prog, rx: rx.text,
             ...(e.section ? { section: e.section } : {}), ...(e.optional ? { optional: true } : {}), ...(e.superset ? { superset: e.superset } : {}),
-            note: lastExerciseNote(s, e.exId),
-            sets: prescribedSets(rx, loadStep(s, e.exId) >= 5 ? 2.5 : 2),
+            note: lastExerciseNote(s, e.exId), ...(e.tech ? { tech: e.tech } : {}),
+            sets: hasPlan(e) ? expandSets(e, prescribedSets(rx, loadStep(s, e.exId) >= 5 ? 2.5 : 2), { deload, step: loadStep(s, e.exId) >= 5 ? 2.5 : 2 }) : prescribedSets(rx, loadStep(s, e.exId) >= 5 ? 2.5 : 2),
           };
         }
         if (prog === 'hd') {
@@ -222,8 +226,8 @@ export function startSession(workout, date = dateKey()) {
           cue: e.note ?? '',
           prog: e.prog ?? (inBlock ? bp.block.progression : null),
           ...(e.section ? { section: e.section } : {}), ...(e.optional ? { optional: true } : {}), ...(e.superset ? { superset: e.superset } : {}),
-          note: lastExerciseNote(s, e.exId),
-          sets: Array.from({ length: n }, (_, i) => ({ kg: e.targetKg ?? null, reps: null, rpe: null, pct: e.targetPct ?? null, done: false, kind: topset ? (i === 0 ? 'top' : 'backoff') : 'work', auto: { kg: true, pct: true } })),
+          note: lastExerciseNote(s, e.exId), ...(e.tech ? { tech: e.tech } : {}),
+          sets: hasPlan(e) ? expandSets({ ...e, prog }, null, { n, deload, step: loadStep(s, e.exId) >= 5 ? 2.5 : 2, workKg: e.targetKg ?? suggestProgression(prog, lastPerformance(s, e.exId), e.reps, { step: loadStep(s, e.exId) })?.kg ?? null }) : Array.from({ length: n }, (_, i) => ({ kg: e.targetKg ?? null, reps: null, rpe: null, pct: e.targetPct ?? null, done: false, kind: topset ? (i === 0 ? 'top' : 'backoff') : 'work', auto: { kg: true, pct: true } })),
         };
       }),
     });

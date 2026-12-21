@@ -72,7 +72,7 @@ export function ProgramCard({ s, today, program }) {
 // --- Meus programas (aba Programas) -------------------------------------------------------
 
 export function MyPrograms({ s }) {
-  const list = (s.programs ?? []).filter((p) => p.kind !== 'cali'); // calistenia fica na própria categoria
+  const list = (s.programs ?? []).filter((p) => p.kind !== 'cali' && p.kind !== 'gen'); // calistenia e treinos montados ficam nas próprias abas
   return html`
     <section class="tr-sec">
       <div class="tr-sec-head">
@@ -166,7 +166,7 @@ function ProgramSheet({ id, close }) {
       ${p.rules?.length > 0 && html`<details class="fold"><summary><span>Regras do programa</span></summary><ul class="tw-bullets">${p.rules.map((r) => html`<li>${r}</li>`)}</ul></details>`}
       ${(p.sections ?? []).map((sec) => html`<details class="fold"><summary><span>${sec.title}</span></summary><ul class="tw-bullets">${sec.items.map((x) => html`<li>${x}</li>`)}</ul></details>`)}
       <div class="row wrap" style="gap:6px">
-        <button class="tr-link" onClick=${() => { close(); openModal((c) => html`<${ProgramEditor} program=${p} close=${c} />`); }}><${Icon} name="edit" size="14" />Editar</button>
+        <button class="tr-link" onClick=${() => { close(); if (p.kind === 'gen') import('./builder.js').then((m) => m.openBuilder(p.id)); else openModal((c) => html`<${ProgramEditor} program=${p} close=${c} />`); }}><${Icon} name="edit" size="14" />${p.kind === 'gen' ? 'Editar no montador' : 'Editar'}</button>
         <button class="tr-link" onClick=${publish}><${Icon} name="upload" size="14" />Cadastrar na loja</button>
         <button class="tr-link danger" onClick=${remove}><${Icon} name="trash" size="14" />Excluir</button>
       </div>

@@ -4,6 +4,7 @@
 // deload) vem de actions.js / programs.js / periodization.js e não muda aqui.
 import { html, useState, useEffect, useMemo } from '../lib.js';
 import { update, getState, useStore, exerciseById, intensityFor } from '../store.js';
+import { TECHNIQUES } from '../data/gendb.js';
 import { lastPerformance, bestE1rm, computePRs, sessionStats, suggestNext, setE1rm, SET_KINDS, setKind, isWarmup, oneRmRef, exerciseHistory } from '../training.js';
 import { pctOf1rm, loadForPct } from '../calc.js';
 import { Icon, openModal, Sheet, Field, Seg, Check, NumInput, NumField, toast, confirmDialog, useNow } from '../ui.js';
@@ -207,7 +208,7 @@ function openGuide(g, ses) {
 
 // --- Exercício -----------------------------------------------------------------------------
 
-const KIND_CLASS = { warmup: 'k-w', top: 'k-t', backoff: 'k-b', amrap: 'k-a', failure: 'k-f', drop: 'k-d', restpause: 'k-rp', cluster: 'k-c', speed: 'k-sp', myo: 'k-rp', negative: 'k-b' };
+const KIND_CLASS = { warmup: 'k-w', feeder: 'k-w', top: 'k-t', backoff: 'k-b', amrap: 'k-a', failure: 'k-f', drop: 'k-d', restpause: 'k-rp', cluster: 'k-c', speed: 'k-sp', myo: 'k-rp', negative: 'k-b' };
 
 function ExerciseCard({ s, ses, ex, idx, guide }) {
   const def = exerciseById(s, ex.exId);
@@ -280,7 +281,7 @@ function ExerciseCard({ s, ses, ex, idx, guide }) {
     <div class=${`tw-ex ${ex.superset ? 'ss' : ''}`}>
       <div class="tw-ex-head">
         <button class="tw-ex-name" onClick=${() => openExercise(ex.exId)}>
-          ${(ex.superset || ex.optional) && html`<small>${ex.superset ? 'Superset' : ''}${ex.superset && ex.optional ? ' · ' : ''}${ex.optional ? 'Opcional' : ''}</small>`}
+          ${(ex.superset || ex.optional || ex.tech) && html`<small>${[ex.superset && 'Superset', ex.optional && 'Opcional', TECHNIQUES[ex.tech]?.label].filter(Boolean).join(' · ')}</small>`}
           <span>${def.name}</span>
         </button>
         <button class="tw-icon" aria-label="Opções do exercício" onClick=${() => exerciseMenu(s, ses, idx, def)}><${Icon} name="dots" /></button>
@@ -303,7 +304,7 @@ function ExerciseCard({ s, ses, ex, idx, guide }) {
         <tbody>
           ${ex.sets.map((st, j) => {
             const kind = setKind(st);
-            const warm = kind === 'warmup';
+            const warm = isWarmup(st);
             if (!warm) workN++;
             const prev = warm ? null : last?.sets[workN - 1];
             const isPr = st.done && !warm && prevBest != null && setE1rm(st) > prevBest;

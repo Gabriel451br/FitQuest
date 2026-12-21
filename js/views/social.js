@@ -115,7 +115,7 @@ function FeedTab({ s }) {
 }
 
 function bestSetText(sets) {
-  const work = sets.filter((x) => x[3] !== 'warmup');
+  const work = sets.filter((x) => !['warmup', 'feeder'].includes(x[3]));
   if (!work.length) return '';
   const top = work.reduce((a, b) => (b[0] > a[0] || (b[0] === a[0] && b[1] > a[1]) ? b : a));
   return `${num(top[0], 1)}×${top[1]}`;
@@ -176,7 +176,7 @@ function WorkoutDetail({ r, p, close }) {
   const c = r.data?.cardio;
   const copyToRoutine = () => {
     const ex = (r.data?.exercises ?? []).map((e) => {
-      const work = e.sets.filter((x) => x[3] !== 'warmup');
+      const work = e.sets.filter((x) => !['warmup', 'feeder'].includes(x[3]));
       return { exId: e.exId, sets: Math.max(1, work.length), reps: work.length ? String(work[0][1]) : '8-12', rest: 90 };
     });
     update((st) => st.workouts.push({ id: `w-${Date.now().toString(36)}`, type: 'strength', name: `${r.name} (@${p?.username ?? 'amigo'})`, exercises: ex }));
@@ -209,7 +209,7 @@ function WorkoutDetail({ r, p, close }) {
                 <table class="rm-table" style="margin-top:6px">
                   <tbody>
                     ${e.sets.map((x) => {
-                      const warm = x[3] === 'warmup';
+                      const warm = ['warmup', 'feeder'].includes(x[3]);
                       if (!warm) n++;
                       return html`<tr class=${warm ? 'muted' : ''}><td style="width:40px">${SET_KINDS[x[3]]?.short || n}</td><td><b>${num(x[0], 1)} kg</b></td><td>× ${x[1]}</td><td>${x[2] ? `RPE ${x[2]}` : ''}</td></tr>`;
                     })}

@@ -138,6 +138,21 @@ const RAW = [
   ['dead-hang', 'Dead hang (s)', 'antebraco', ['costas']],
   ['circuito-antebraco', 'Circuito de antebraço (dead hang + rosca de punho + inversa)', 'antebraco', ['biceps']],
   ['prancha-lateral', 'Prancha lateral (s)', 'abdomen', []],
+
+  // montador de treino (máquinas, variações de força e acessórios das planilhas)
+  ['desenvolvimento-maquina', 'Desenvolvimento (máquina)', 'ombros', ['triceps']],
+  ['remada-maquina', 'Remada (máquina)', 'costas', ['biceps', 'trapezio']],
+  ['extensao-lombar', 'Extensão lombar (banco romano)', 'posterior', ['gluteos', 'costas']],
+  ['terra-deficit', 'Levantamento terra com déficit', 'posterior', ['gluteos', 'costas', 'quadriceps']],
+  ['supino-spoto', 'Supino Spoto (pausa acima do peito)', 'peito', ['triceps', 'ombros']],
+  ['triceps-overhead-polia', 'Tríceps overhead na polia', 'triceps', []],
+  ['rosca-bayesian', 'Rosca Bayesian (polia por trás)', 'biceps', []],
+  ['pec-deck-inverso', 'Peck deck inverso (deltoide posterior)', 'ombros', ['costas']],
+  ['cadeira-adutora', 'Cadeira adutora', 'quadriceps', ['gluteos']],
+  ['agachamento-sumo', 'Agachamento sumô (halter/KB)', 'quadriceps', ['gluteos']],
+  ['elevacao-lateral-maquina', 'Elevação lateral (máquina)', 'ombros', []],
+  ['panturrilha-unilateral-halter', 'Panturrilha unilateral (halter)', 'panturrilha', []],
+  ['flexora-nordica', 'Flexão nórdica', 'posterior', []],
 ];
 
 const RAW_IDS = new Set(RAW.map((r) => r[0]));

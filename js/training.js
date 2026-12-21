@@ -8,6 +8,7 @@ import { weekStart } from './util.js';
 export const SET_KINDS = {
   work: { label: 'Trabalho', short: '', hint: 'Série válida normal' },
   warmup: { label: 'Aquecimento', short: 'W', hint: 'Não conta no volume nem em recordes' },
+  feeder: { label: 'Feeder / aproximação', short: 'AP', hint: 'Séries de aproximação (~80–90%, poucas reps) antes da série pesada. Não contam no volume' },
   top: { label: 'Top set', short: 'T', hint: 'Série principal mais pesada' },
   backoff: { label: 'Back-off', short: 'B', hint: 'Série mais leve após a top set' },
   amrap: { label: 'AMRAP', short: 'A+', hint: 'Máximo de reps com boa técnica (as many reps as possible)' },
@@ -21,7 +22,7 @@ export const SET_KINDS = {
 };
 
 export const setKind = (st) => st.kind ?? (st.warmup ? 'warmup' : 'work');
-export const isWarmup = (st) => setKind(st) === 'warmup';
+export const isWarmup = (st) => setKind(st) === 'warmup' || setKind(st) === 'feeder';
 export const isWorking = (st) => st.done && !isWarmup(st) && Number(st.reps) > 0;
 
 export function setE1rm(st) {
@@ -157,7 +158,7 @@ export function routineFromSession(ses) {
     .map((e) => {
       const all = e.sets ?? [];
       const done = all.filter((x) => x.done);
-      const base = (done.length ? done : all).filter((x) => setKind(x) !== 'warmup');
+      const base = (done.length ? done : all).filter((x) => !isWarmup(x));
       const reps = base.map((x) => Number(x.reps)).filter((n) => n > 0);
       const lo = reps.length ? Math.min(...reps) : null;
       const hi = reps.length ? Math.max(...reps) : null;

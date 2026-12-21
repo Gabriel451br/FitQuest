@@ -6,6 +6,7 @@ import { LANDMARKS, MUSCLE_ORDER, BIG, LEVELS, GOALS, SPORTS, GEN_META, RANK, FO
 import { BASE_EXERCISES, MUSCLES } from './data/exercises.js';
 import { PROGRESSIONS } from './programs.js';
 import { SCHEMES, rpePct } from './periodization.js';
+import { MICROS, weekPlanFromMicros } from './macro.js';
 
 const EX = Object.fromEntries(BASE_EXERCISES.map((e) => [e.id, e]));
 export const exName = (id) => EX[id]?.name ?? id;
@@ -454,6 +455,8 @@ export function itemSummary(e, ref) {
 
 export function weekPlan(cfg) {
   const G = GOALS[cfg.goal];
+  // treino montado para um mesociclo da periodização: as semanas seguem os microciclos
+  if (cfg.micros?.length) return weekPlanFromMicros(cfg.micros, { main: G.main });
   const N = Math.max(2, cfg.weeks || 6);
   const L = cfg.deload ? N - 1 : N;
   const [lo, hi] = G.main ? [7.5, 9] : [7, 9.5];
@@ -480,7 +483,8 @@ export function planRules(cfg) {
   R.push(`Acessórios — ${PROGRESSIONS[cfg.accProg]?.label}: ${PROGRESSIONS[cfg.accProg]?.desc}`);
   if (cfg.warmup || cfg.feeder) R.push(`Séries: W = aquecimento (~50–70% da carga), AP = feeder/aproximação (~80–90%, poucas reps), T = top set, B = back-off. Só as de trabalho contam no volume.`);
   if (cfg.techOn) for (const t of cfg.techs ?? []) R.push(`${TECHNIQUES[t].label}: ${TECHNIQUES[t].desc}`);
-  R.push(`Ciclo de ${cfg.weeks} semanas${cfg.deload ? ' com deload na última' : ''}. Ao terminar, reinicie o ciclo com as cargas novas ou monte outro treino.`);
+  if (cfg.micros?.length) R.push(`Mesociclo ${cfg.mesoCode ?? ''} da periodização (${cfg.micros.length} semanas): ${cfg.micros.map((m) => MICROS[m]?.label ?? m).join(' → ')}. Choque = +1 série nos principais; estabilizador/regenerativo = deload; polimento = menos volume, mesma intensidade.`);
+  else R.push(`Ciclo de ${cfg.weeks} semanas${cfg.deload ? ' com deload na última' : ''}. Ao terminar, reinicie o ciclo com as cargas novas ou monte outro treino.`);
   return R;
 }
 

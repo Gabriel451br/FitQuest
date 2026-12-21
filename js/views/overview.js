@@ -1,5 +1,5 @@
-// TREINO › GERAL: painel de todas as modalidades + periodização (opcional, para quem quer planejar
-// fases e integrar várias valências). O treino do dia a dia fica em Musculação › Montar.
+// TREINO › GERAL: painel de todas as modalidades + periodização (macrociclo opcional, para quem quer
+// planejar fases e integrar várias valências — views/macro.js). O treino do dia a dia fica em Musculação › Montar.
 import { html } from '../lib.js';
 import { Icon } from '../ui.js';
 import { ACTIVITIES, sessionType } from '../cardio.js';
@@ -10,7 +10,7 @@ import { volumeZone } from '../generator.js';
 import { activeProgram } from '../programs.js';
 import { ProgramCard, MyPrograms } from './programs.js';
 import { StoreSection } from './store.js';
-import { go } from '../nav.js';
+import { MacroCard } from './macro.js';
 
 export function OverviewHome({ s, today, setCat }) {
   const week = sessionsInWeek(s, today);
@@ -47,17 +47,14 @@ export function OverviewHome({ s, today, setCat }) {
           </div>`}
       </section>
 
+      <${MacroCard} s=${s} today=${today} />
+
       ${p && html`
         <section class="tr-sec">
           <div class="tr-sec-head"><h3>Plano ativo</h3></div>
           <${ProgramCard} s=${s} today=${today} program=${p} />
         </section>`}
 
-      <section class="ov-per">
-        <span class="cl-kicker">Periodização · opcional</span>
-        <h2>Planejamento de atleta</h2>
-        <p>Programas em blocos (base → força → hipertrofia → específico/competição) com semanas de choque, deload e testes. Use se você compete ou quer organizar várias valências. Para só treinar bem, monte seu treino em <button class="tr-link" onClick=${() => { setCat('strength'); go('treino/montar'); }}>Musculação › Montar</button>.</p>
-      </section>
       <${MyPrograms} s=${s} />
       <${StoreSection} s=${s} />
     </div>

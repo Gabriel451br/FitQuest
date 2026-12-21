@@ -34,6 +34,7 @@ export function emptyState() {
     workoutFolders: [], // [{ id, name }] — pastas para organizar/arquivar treinos ('archive' = Arquivo)
     programs: [], // programas em blocos (ver programs.js)
     activeProgramId: null,
+    macro: null, // periodização (macrociclo) opcional — ver macro.js
     sessions: [], // [{ id, date, workoutId, name, startedAt, finishedAt, exercises: [{ exId, sets: [...] }] }]
     activeSessionId: null,
     goals: [], // [{ id, type, title, target, exId, createdAt, completedAt }]

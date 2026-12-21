@@ -16,6 +16,7 @@ import { BodyMap } from './bodymap.js';
 import { openProgram } from './programs.js';
 import { openTemplates } from './routines.js';
 import { uid } from '../util.js';
+import { MICROS } from '../macro.js';
 
 export const genPrograms = (s) => (s.programs ?? []).filter((p) => p.kind === 'gen');
 const progInfo = (k) => SCHEMES[k] ?? PROGRESSIONS[k] ?? { label: k, desc: '' };
@@ -57,6 +58,8 @@ export function BuildTab({ s }) {
   `;
 }
 
+export const followGen = (id) => follow(id);
+
 async function follow(id) {
   const s = getState();
   const cur = (s.programs ?? []).find((x) => x.id === s.activeProgramId && x.status !== 'done');
@@ -68,20 +71,25 @@ async function follow(id) {
 
 // --- Assistente --------------------------------------------------------------------------------
 
-export function openBuilder(programId = null) {
-  openModal((close) => html`<${Builder} programId=${programId} close=${close} />`);
+/**
+ * opts.preset: campos iniciais do cfg (p.ex. vindo de um mesociclo da periodização: goal, micros,
+ * mesoCode); opts.onSaved(id): chamado com o id do programa salvo (para vincular ao mesociclo).
+ */
+export function openBuilder(programId = null, opts = {}) {
+  openModal((close) => html`<${Builder} programId=${programId} close=${close} opts=${opts} />`);
 }
 
 const STEPS = [['objetivo', 'Objetivo'], ['rotina', 'Rotina'], ['foco', 'Foco'], ['volume', 'Volume'], ['intensidade', 'Intensidade'], ['exercicios', 'Exercícios'], ['revisar', 'Revisar']];
 // campos que mudam o plano gerado (se mudarem, os exercícios são sugeridos de novo)
 const planKey = (c) => JSON.stringify([c.goal, c.level, c.sport, c.split, c.weekdays, c.equip, c.focusLifts, c.prio, c.sets, c.ref, c.mainProg, c.accProg, c.warmup, c.feeder, c.topset, c.techOn, c.techs]);
 
-function Builder({ programId, close }) {
+function Builder({ programId, close, opts = {} }) {
   const s = getState();
   const prog = programId ? (s.programs ?? []).find((p) => p.id === programId) : null;
   const [cfg, setCfg] = useState(() => {
-    if (prog?.gen?.cfg) return structuredClone(prog.gen.cfg);
-    const c = defaultCfg('hipertrofia');
+    if (prog?.gen?.cfg) return { ...structuredClone(prog.gen.cfg), ...(opts.preset ?? {}) };
+    const pre = opts.preset ?? {};
+    const c = defaultCfg(pre.goal ?? 'hipertrofia', pre);
     return { ...c, oneRm: prefillRm(s, c.focusLifts, {}) };
   });
   const [days, setDays] = useState(() => (prog?.gen?.days ? structuredClone(prog.gen.days) : null));
@@ -108,6 +116,7 @@ function Builder({ programId, close }) {
     const ok = saveProgram(prog, cfg, days, andFollow);
     if (!ok) return;
     close();
+    opts.onSaved?.(ok.id);
     if (andFollow && ok.id) await follow(ok.id);
     toast(prog ? 'Treino atualizado' : 'Treino criado 💪');
   };
@@ -349,12 +358,18 @@ function IntensityStep({ cfg, set }) {
         </button>`)}</div>
       <p class="tr-row-s">Durante o treino o app mostra a sugestão da próxima carga/reps de cada exercício por essa regra.</p>
     </div>
+    ${cfg.micros?.length ? html`
+    <div class="gb-block">
+      <h4>Ciclo — mesociclo ${cfg.mesoCode ?? ''} da periodização</h4>
+      <div class="mc-micros">${cfg.micros.map((m, j) => html`<span key=${j} class="mc-micro" style=${`--c:${MICROS[m]?.color}`}><small>S${j + 1}</small>${m}</span>`)}</div>
+      <p class="tr-row-s">As ${cfg.micros.length} semanas seguem os microciclos do plano: ${[...new Set(cfg.micros)].map((m) => `${m} = ${MICROS[m]?.label.toLowerCase()}`).join(', ')}. Para mudar, edite o mesociclo na periodização.</p>
+    </div>` : html`
     <div class="gb-block">
       <h4>Ciclo</h4>
       <${Seg} value=${cfg.weeks} onChange=${(v) => set({ weeks: v })} options=${[[4, '4 sem'], [6, '6 sem'], [8, '8 sem'], [10, '10 sem'], [12, '12 sem']]} />
       <${Check} checked=${cfg.deload} onChange=${(v) => set({ deload: v })}>Deload na última semana</${Check}>
       <p class="tr-row-s">O esforço sobe semana a semana (${G.main ? 'top sets RPE 7,5 → 9' : rpeText('7', cfg.ref) + ' → ' + rpeText('9.5', cfg.ref)})${cfg.deload ? ' e a última semana é leve para recuperar' : ''}.</p>
-    </div>
+    </div>`}
     <div class="gb-block">
       <h4>Estrutura das séries</h4>
       <${Check} checked=${cfg.warmup} onChange=${(v) => set({ warmup: v })}><b>Aquecimento (W)</b> nos compostos — 50–70% da carga, contas automáticas</${Check}>
@@ -498,7 +513,7 @@ function ReviewStep({ cfg, set, days }) {
       <div><small>Objetivo</small><b>${G.label}</b></div>
       <div><small>Dias</small><b>${days.map((d) => WEEKDAYS[d.weekday] ?? d.code).join(' · ')}</b></div>
       <div><small>Divisão</small><b>${SPLITS[cfg.split]?.label}</b></div>
-      <div><small>Ciclo</small><b>${cfg.weeks} semanas${cfg.deload ? ' + deload' : ''}</b></div>
+      <div><small>Ciclo</small><b>${cfg.micros?.length ? `${cfg.mesoCode ?? 'Mesociclo'} · ${cfg.micros.length} sem` : `${cfg.weeks} semanas${cfg.deload ? ' + deload' : ''}`}</b></div>
       <div><small>Intensidade</small><b>${REFERENCES[cfg.ref].label}</b></div>
       <div><small>Tempo</small><b>${Math.min(...mins)}–${Math.max(...mins)} min</b></div>
     </div>

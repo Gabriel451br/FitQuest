@@ -11,6 +11,7 @@ import { isScheme, prescribe, prescribedSets, heavyDutySets } from './periodizat
 import { oneRmRef, lastPerformance } from './training.js';
 import { installInto } from './data/programs.js';
 import { expandSets } from './setplan.js';
+import { sessionMods } from './macro.js';
 import { caliAdvance, caliProgramOf, stepFrom, repsFor, varName } from './calisthenics.js';
 import { VAR } from './data/calisthenics.js';
 
@@ -146,9 +147,15 @@ export function startSession(workout, date = dateKey()) {
   const prog = activeProgram(s);
   const bp = prog ? blockProgress(s, prog) : null;
   const inBlock = bp && workout && bp.block.workoutIds.includes(workout.id);
-  const deload = inBlock && bp.guide.deload;
-  const week = inBlock ? Math.min(bp.week, bp.weeks) : 1;
-  const rpeWeek = inBlock && bp.guide.rpe ? Number(String(bp.guide.rpe).split('-').pop()) : null;
+  // periodização (opcional): a semana do macrociclo decide deload / polimento / choque. Se o programa
+  // foi montado para um mesociclo, o calendário do plano manda (e não a contagem de sessões).
+  const mods = s.macro ? sessionMods(s.macro, date) : null;
+  const linked = !!(mods && prog && mods.programId === prog.id);
+  const deload = !!((inBlock && bp.guide.deload && !linked) || mods?.deload);
+  const taper = !deload && !!mods?.taper;
+  const shock = !deload && !!mods?.shock;
+  const week = linked && inBlock ? Math.min(mods.weekInMeso, bp.weeks) : inBlock ? Math.min(bp.week, bp.weeks) : 1;
+  const rpeWeek = linked ? mods.rpe : inBlock && bp.guide.rpe ? Number(String(bp.guide.rpe).split('-').pop()) : null;
   const prevSameWorkout = workout ? finishedSessions(s).filter((x) => x.workoutId === workout.id && x.note).pop() : null;
   const persist = [];
   update((st) => {
@@ -163,15 +170,18 @@ export function startSession(workout, date = dateKey()) {
       // observações do treino continuam de uma sessão para a outra
       note: prevSameWorkout?.note ?? '',
       ...(workout?.warmup ? { warmup: workout.warmup } : {}), ...(workout?.short ? { short: workout.short } : {}),
-      ...(inBlock ? { programId: prog.id, blockId: bp.block.id, week: Math.min(bp.week, bp.weeks), deload: !!deload } : {}),
+      ...(inBlock ? { programId: prog.id, blockId: bp.block.id, week, deload: !!deload } : {}),
+      ...(mods ? { macro: { code: mods.code, micro: mods.micro, week: mods.week, total: mods.total }, deload } : {}),
       ...(workout?.finisher?.length ? { finisher: workout.finisher } : {}),
-      exercises: (workout?.exercises ?? []).map((e) => {
-        const n = deload ? deloadSets(e.sets || 3) : e.sets || 3;
+      exercises: (workout?.exercises ?? []).map((e, i) => {
+        const base = e.sets || 3;
+        // choque: +1 série nos principais (ou nos 2 primeiros); polimento: volume do deload, carga normal
+        const n = deload || taper ? deloadSets(base) : shock && (e.main || i < 2) ? base + 1 : base;
         const prog = e.prog ?? (inBlock ? bp.block.progression : null);
         const topset = prog === 'topset' && n >= 2;
         // esquemas por %RM / RPE (5/3/1, Juggernaut, %RM linear, autorregulado): séries já com carga
         const rx = isScheme(prog)
-          ? prescribe({ ...e, prog }, { week, deload, test: inBlock && bp.guide.test, rpe: rpeWeek, wave: inBlock ? bp.block.wave : null, oneRm: oneRmRef(s, e.pctOf ?? e.exId), step: loadStep(s, e.exId) >= 5 ? 2.5 : 2 })
+          ? prescribe({ ...e, prog }, { week, deload, test: (inBlock && !linked && !!bp.guide.test) || !!mods?.test, rpe: rpeWeek, wave: inBlock ? bp.block.wave : null, oneRm: oneRmRef(s, e.pctOf ?? e.exId), step: loadStep(s, e.exId) >= 5 ? 2.5 : 2 })
           : null;
         if (rx) {
           return {

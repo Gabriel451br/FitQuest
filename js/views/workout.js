@@ -11,6 +11,7 @@ import { Icon, openModal, Sheet, Field, Seg, Check, NumInput, NumField, toast, c
 import { deleteSession, openSaveAsWorkout } from '../actions.js';
 import { suggestProgression, loadStep, PROGRESSIONS, BLOCK_GOALS, weekGuide } from '../programs.js';
 import { SCHEMES } from '../periodization.js';
+import { MICROS } from '../macro.js';
 import { LockPrompt } from './lockprompt.js';
 import { pickExercise, editWorkout } from './routines.js';
 import { openExercise } from './progress.js';
@@ -147,6 +148,10 @@ export function SessionView({ s, ses }) {
             ${ses.deload ? html` · <b class="tw-deload">Deload</b>` : guide.test ? html` · <b>Teste</b>` : guide.rpe ? ` · RPE ${guide.rpe}` : ''}
             <${Icon} name="chev" size="14" />
           </button>`}
+        ${ses.macro && MICROS[ses.macro.micro] && html`
+          <div class="tw-meta static tw-macro">
+            <i style=${`background:${MICROS[ses.macro.micro].color}`}></i>Periodização · ${ses.macro.code} · <b>${MICROS[ses.macro.micro].label}</b> · sem. ${ses.macro.week}/${ses.macro.total}${MICROS[ses.macro.micro].shock ? ' · +1 série nos principais' : MICROS[ses.macro.micro].taper ? ' · menos séries, mesma carga' : ''}
+          </div>`}
         ${editing && html`<div class="tw-meta static">${fmtDate(ses.date, { year: true })} · ${st.sets} séries · ${num(st.volume)} kg${st.minutes ? ` · ${st.minutes} min` : ''}</div>`}
         <div class="tw-chips">
           ${!editing && ses.warmup?.length > 0 && html`<button class="tw-chip" onClick=${() => listSheet('Aquecimento', ses.warmup)}>Aquecimento</button>`}

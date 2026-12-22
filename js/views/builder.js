@@ -156,7 +156,9 @@ function prefillRm(s, lifts, cur) {
 function GoalStep({ s, cfg, setCfg }) {
   const pickGoal = (goal, sport = cfg.sport) => setCfg((c) => {
     const d = defaultCfg(goal, { days: c.days, level: c.level, sport, weekdays: c.weekdays, minutes: GOALS[goal].main && c.minutes < 75 ? 75 : c.minutes, equip: c.equip });
-    return { ...d, split: defaultSplit(c.days, goal, c.level), oneRm: prefillRm(s, d.focusLifts, c.oneRm ?? {}) };
+    const prio = { ...d.prio };
+    for (const m of c.bodyFocus ?? []) prio[m] = 'foco';
+    return { ...d, prio, ...(c.bodyFocus ? { bodyFocus: c.bodyFocus } : {}), split: defaultSplit(c.days, goal, c.level), oneRm: prefillRm(s, d.focusLifts, c.oneRm ?? {}) };
   });
   return html`
     <p class="cl-lead">Qual é o objetivo principal deste treino?</p>

@@ -28,7 +28,7 @@ export function emptyState() {
     myDiet: null, // { meals: [{ key, label, share, items: [{ foodId, g, lock? }] }], trainTime }
     nutrition: null, // { expenditure, rate | kcalPct, split | fatPerKg, proteinPerKg, proteinBase, formula, routine, training: [{ kind, days, min }], cycle: { on, boost, dows }, lastCheckIn, checkIns: [] }
     weights: [], // [{ date, kg }]
-    assessments: [], // [{ id, date, kg, neck, waist, hip, bf, method, photos: [{ id, pose }] }]
+    assessments: [], // [{ id, date, kg, neck, waist, hip, m: { chest, armR… }, folds, bf, method, photos: [{ id, pose }] }]
     customExercises: [],
     workouts: [], // [{ id, name, folderId?, exercises: [{ exId, sets, reps, rest, note, prog }] }]
     workoutFolders: [], // [{ id, name }] — pastas para organizar/arquivar treinos ('archive' = Arquivo)
@@ -78,7 +78,7 @@ export function latestAssessment(s) {
 }
 
 export function currentBf(s) {
-  return latestAssessment(s)?.bf ?? null;
+  return [...s.assessments].filter((a) => a.bf != null).sort((a, b) => a.date.localeCompare(b.date)).pop()?.bf ?? null;
 }
 
 // Peso tendência atual (média móvel do peso; cai para o último peso se houver só um).

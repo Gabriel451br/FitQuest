@@ -1,5 +1,5 @@
 // Service worker: rede primeiro (versão sempre atual) com cache para uso offline.
-const VERSION = 'fitquest-v4.6.0';
+const VERSION = 'fitquest-v4.7.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/style.css', './icons/icon.svg',
   './vendor/preact.js', './vendor/preact-hooks.js', './vendor/htm.js', './vendor/supabase.js', './js/config.js', './js/cloud.js', './js/views/auth.js',
@@ -10,7 +10,7 @@ const SHELL = [
   './js/views/macro.js', './js/social.js', './js/views/social.js',
   './js/data/taco.js', './js/data/exercises.js',
   './js/views/onboarding.js', './js/views/today.js', './js/views/training.js', './js/views/diet.js',
-  './js/views/body.js', './js/views/journey.js', './js/views/settings.js',
+  './js/views/body.js', './js/physique.js', './js/insights.js', './js/views/musclemap.js', './js/views/assessment.js', './js/views/evolution.js', './js/views/goals.js', './js/views/journey.js', './js/views/settings.js',
 ];
 
 self.addEventListener('install', (e) => {

@@ -74,3 +74,41 @@ export function BarChart({ bars, height = 140, target = null, unit = '' }) {
     </svg>
   `;
 }
+
+/**
+ * Várias séries em % de mudança desde o início do período, no mesmo eixo (nunca dois eixos).
+ * series: [{ key, label, points: [{ date, y }], cls }] — rótulo direto no fim de cada linha.
+ */
+export function TrendChart({ series, height = 190 }) {
+  const list = series.filter((x) => x.points.length > 1);
+  if (!list.length) return html`<div class="empty-chart">Ainda não há dados suficientes neste período.</div>`;
+  const H = height;
+  const pl = 34, pr = 74, pt = 12, pb = 22;
+  const dates = list.flatMap((x) => x.points.map((p) => p.date)).sort();
+  const first = dates[0];
+  const end = dates[dates.length - 1];
+  const span = Math.max(1, diffDays(end, first));
+  const ys = list.flatMap((x) => x.points.map((p) => p.y)).concat([0]);
+  const [lo, hi] = niceRange(Math.min(...ys), Math.max(...ys));
+  const x = (d) => pl + (diffDays(d, first) / span) * (W - pl - pr);
+  const y = (v) => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
+  // rótulos sem sobreposição
+  const labels = list.map((s) => ({ s, v: s.points[s.points.length - 1].y })).sort((a, b) => b.v - a.v);
+  let prev = -99;
+  for (const l of labels) { l.y = Math.max(y(l.v) + 3, prev + 22); prev = l.y; }
+  const shift = Math.max(0, prev + 9 - (H - pb));
+  const pct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${num(Math.abs(v), 1)}%`;
+  const step = [0.5, 1, 2, 5, 10, 20, 50].find((k) => (hi - lo) / k <= 5) ?? 100;
+  const ticks = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  return html`
+    <svg class="chart trend" viewBox=${`0 0 ${W} ${H}`} role="img" aria-label=${labels.map((l) => `${l.s.label} ${pct(l.v)}`).join(', ')}>
+      ${ticks.map((t) => html`<line class=${Math.abs(t) < 1e-9 ? 'zero' : 'grid'} x1=${pl} x2=${W - pr} y1=${y(t)} y2=${y(t)} /><text x=${pl - 6} y=${y(t) + 3} text-anchor="end">${num(t, step < 1 ? 1 : 0)}%</text>`)}
+      ${list.map((s) => html`<path class=${`tl ${s.cls}`} d=${s.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.y).toFixed(1)}`).join('')} />
+        ${s.points.length <= 10 && s.points.map((p) => html`<circle class=${`td ${s.cls}`} cx=${x(p.date)} cy=${y(p.y)} r="4"><title>${s.label}, ${fmtDate(p.date)}: ${pct(p.y)}</title></circle>`)}`)}
+      ${labels.map((l) => html`<circle class=${`td ${l.s.cls}`} cx=${W - pr + 9} cy=${l.y - shift - 3} r="4" /><text class="tn" x=${W - pr + 16} y=${l.y - shift}>${l.s.label}</text><text class="tv" x=${W - pr + 16} y=${l.y - shift + 11}>${pct(l.v)}</text>`)}
+      <text x=${pl} y=${H - 5}>${fmtDate(first)}</text>
+      <text x=${W - pr} y=${H - 5} text-anchor="end">${fmtDate(end)}</text>
+    </svg>
+  `;
+}

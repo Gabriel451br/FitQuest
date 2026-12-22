@@ -28,7 +28,9 @@ let dirty = false;
 // Incrementa quando o estado é trocado em bloco (nuvem, conta, importação):
 // a UI usa isso para não comemorar nível que não foi alcançado agora.
 let epoch = 0;
-export const getEpoch = () => epoch;
+// A época fica presa ao próprio estado: a tela pode desenhar um estado antigo quando o novo já chegou.
+const epochs = new WeakMap([[state, 0]]);
+export const epochOf = (s) => epochs.get(s);
 
 function flush() {
   clearTimeout(saveTimer);
@@ -84,6 +86,7 @@ export function update(fn) {
   fn(draft);
   draft.updatedAt = Date.now();
   state = draft;
+  epochs.set(state, epoch);
   persist();
   emit();
   changeHooks.forEach((h) => h(state));
@@ -93,6 +96,7 @@ export function update(fn) {
 export function replaceState(next, { fromCloud = false } = {}) {
   epoch++;
   state = migrate(next);
+  epochs.set(state, epoch);
   if (!fromCloud) state.updatedAt = Date.now();
   persist();
   flush();
@@ -118,6 +122,7 @@ export function switchAccount(userId) {
   }
   epoch++;
   state = next ?? emptyState();
+  epochs.set(state, epoch);
   dirty = true;
   flush();
   emit();

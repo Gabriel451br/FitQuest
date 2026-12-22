@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { bfNavy, bfRfm, macroTargets, e1rm, loadForPct, bmr } from '../js/calc.js';
 import { sumMacros, searchFoods } from '../js/foods.js';
 import { computeGame } from '../js/game.js';
-import { computePRs, weeklySets, suggestNext } from '../js/training.js';
+import { computePRs, sessionPrFlags, weeklySets, suggestNext } from '../js/training.js';
 import { emptyState } from '../js/selectors.js';
 import { dateKey, addDays, weekStart } from '../js/util.js';
 
@@ -53,6 +53,20 @@ test('PR detectado só quando supera o melhor anterior', () => {
   const prs = computePRs(s);
   assert.equal(prs.length, 1);
   assert.equal(prs[0].exId, 'supino-reto');
+});
+
+test('repetir a mesma marca não é PR de novo', () => {
+  const { s, today } = sessionState();
+  const at = (n, ...sets) => ({ id: `n${n}`, date: addDays(today, n), name: 'A', startedAt: 1, finishedAt: 2, exercises: [{ exId: 'rosca-direta', sets: sets.map(([kg, reps, rpe]) => ({ kg, reps, rpe, done: true })) }] });
+  s.sessions = [at(-5, [45, 20]), at(-4, [50, 20, 9], [50, 20, 9], [50, 20, 8]), at(-3, [50, 20, 7]), at(-2, [50, 18, 6]), at(-1, [52, 20, 9], [55, 20, 9])];
+  assert.deepEqual(computePRs(s).map((p) => p.sessionId), ['n-4', 'n-1']);
+  assert.deepEqual(sessionPrFlags(s, s.sessions[1]), [[true, false, false]]);
+  assert.deepEqual(sessionPrFlags(s, s.sessions[4]), [[true, true]]);
+  assert.deepEqual(sessionPrFlags(s, s.sessions[0]), [[false]]);
+  // mesmo exercício em dois blocos do treino: um PR só
+  const two = structuredClone(s.sessions[1]); two.exercises.push(structuredClone(two.exercises[0]));
+  assert.deepEqual(sessionPrFlags({ ...s, sessions: [s.sessions[0], two] }, two), [[true, false, false], [false, false, false]]);
+  assert.equal(computePRs({ ...s, sessions: [s.sessions[0], two] }).length, 1);
 });
 
 test('volume semanal conta secundários pela metade', () => {

@@ -38,6 +38,7 @@ export function emptyState() {
     sessions: [], // [{ id, date, workoutId, name, startedAt, finishedAt, exercises: [{ exId, sets: [...] }] }]
     activeSessionId: null,
     density: null, // { level, at } nível mais alto alcançado (ver levels.js)
+    trophies: null, // [ids] troféus já avisados (cada um avisa uma vez só)
     contract: null, // contrato ativo { key, start, end, base?, target?, lift? }
     contractsDone: [], // [{ key, label, date, pts, pillar }]
     goals: [], // [{ id, type, title, target, exId, createdAt, completedAt }]

@@ -1,6 +1,6 @@
 // Shell do app: roteamento por hash, barra superior, navegação e aviso de novo nível.
 import { html, render, useEffect, useRef, useState } from './lib.js';
-import { useStore, getState, getEpoch, update } from './store.js';
+import { useStore, getState, epochOf, update } from './store.js';
 import { cloudEnabled, useAuth } from './cloud.js';
 import { AuthView, Splash } from './views/auth.js';
 import { computeGame } from './game.js';
@@ -55,19 +55,28 @@ function useTheme(theme) {
   }, [theme]);
 }
 
-// Novo nível e novos troféus. Só grava o nível alcançado logo depois de uma alteração feita aqui:
-// gravar ao abrir o app poderia sobrescrever, na nuvem, dados mais novos de outro aparelho.
+// Novo nível e novos troféus: cada um avisa uma única vez. O que já foi avisado fica salvo junto dos
+// dados (density e trophies). Carregar o app ou receber dados da nuvem nunca avisa nem grava: só uma
+// alteração feita aqui, senão um aparelho desatualizado sobrescreveria dados mais novos na nuvem.
 function useProgressFeedback(s, game) {
   const prev = useRef(null);
   useEffect(() => {
     const p = prev.current;
     const on = game.achievements.filter((a) => a.unlocked).map((a) => a.id);
-    prev.current = { level: game.level.level, ach: on, epoch: getEpoch(), at: s.updatedAt };
-    if (!p || p.epoch !== getEpoch() || p.at === s.updatedAt) return;
     const lv = game.level.level;
-    if (lv > (s.density?.level ?? 0)) update((st) => { st.density = { level: lv, at: dateKey() }; });
-    if (lv > p.level) openLevelUp(lv);
-    game.achievements.filter((a) => a.unlocked && !p.ach.includes(a.id)).slice(0, 2).forEach((a, i) => setTimeout(() => toast(`Troféu: ${a.name}`, 'xp'), 300 + i * 500));
+    prev.current = { level: lv, on, epoch: epochOf(s), at: s.updatedAt };
+    if (!p || p.epoch !== epochOf(s) || p.at === s.updatedAt) return;
+    const told = s.trophies ?? p.on;
+    const fresh = on.filter((id) => !told.includes(id));
+    const levelUp = lv > (s.density?.level ?? p.level);
+    if (!s.trophies || fresh.length || lv > (s.density?.level ?? 0)) {
+      update((st) => {
+        st.trophies = [...new Set([...told, ...on])];
+        if (lv > (st.density?.level ?? 0)) st.density = { level: lv, at: dateKey() };
+      });
+    }
+    if (levelUp) openLevelUp(lv);
+    game.achievements.filter((a) => fresh.includes(a.id)).slice(0, 2).forEach((a, i) => setTimeout(() => toast(`Troféu: ${a.name}`, 'xp'), 300 + i * 500));
   }, [game]);
 }
 

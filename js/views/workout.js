@@ -5,7 +5,7 @@
 import { html, useState, useEffect, useMemo } from '../lib.js';
 import { update, getState, useStore, exerciseById, intensityFor } from '../store.js';
 import { TECHNIQUES } from '../data/gendb.js';
-import { lastPerformance, bestE1rm, computePRs, sessionStats, suggestNext, setE1rm, SET_KINDS, setKind, isWarmup, oneRmRef, exerciseHistory } from '../training.js';
+import { lastPerformance, bestE1rm, computePRs, sessionPrFlags, sessionStats, suggestNext, SET_KINDS, setKind, isWarmup, oneRmRef } from '../training.js';
 import { pctOf1rm, loadForPct } from '../calc.js';
 import { Icon, openModal, Sheet, Field, Seg, Check, NumInput, NumField, toast, confirmDialog, useNow } from '../ui.js';
 import { deleteSession, openSaveAsWorkout } from '../actions.js';
@@ -94,6 +94,7 @@ export function SessionView({ s, ses }) {
   }, [editing]);
   const st = sessionStats(s, ses);
   const guide = sessionGuide(s, ses);
+  const prFlags = sessionPrFlags(s, ses);
   const routine = ses.workoutId && s.workouts.find((w) => w.id === ses.workoutId);
   const cut = ses.exercises.filter((e) => e.optional && !e.sets.some((x) => x.done));
 
@@ -168,7 +169,7 @@ export function SessionView({ s, ses }) {
       <div class="tw-list">
         ${ses.exercises.map((ex, i) => html`
           ${ex.section && ex.section !== ses.exercises[i - 1]?.section && html`<div class="tw-sec" key=${'h' + i}>${ex.section}</div>`}
-          <${ExerciseCard} key=${ex.exId + i} s=${s} ses=${ses} ex=${ex} idx=${i} guide=${guide} />`)}
+          <${ExerciseCard} key=${ex.exId + i} s=${s} ses=${ses} ex=${ex} idx=${i} guide=${guide} prs=${prFlags[i]} />`)}
       </div>
 
       <button class="tw-add" onClick=${() => pickExercise((exId) => patchSession(ses.id, (x) => x.exercises.push({ exId, target: '8-12', rest: 90, sets: [0, 1, 2].map(() => newSet()) })))}>
@@ -215,14 +216,10 @@ function openGuide(g, ses) {
 
 const KIND_CLASS = { warmup: 'k-w', feeder: 'k-w', top: 'k-t', backoff: 'k-b', amrap: 'k-a', failure: 'k-f', drop: 'k-d', restpause: 'k-rp', cluster: 'k-c', speed: 'k-sp', myo: 'k-rp', negative: 'k-b' };
 
-function ExerciseCard({ s, ses, ex, idx, guide }) {
+function ExerciseCard({ s, ses, ex, idx, guide, prs }) {
   const def = exerciseById(s, ex.exId);
   const editing = !!ses.finishedAt;
   const last = useMemo(() => lastPerformance(s, ex.exId, ses.id), [s.sessions, ex.exId]);
-  const prevBest = useMemo(() => {
-    const h = exerciseHistory(s, ex.exId).filter((x) => x.sessionId !== ses.id && x.date <= ses.date);
-    return h.length ? Math.max(...h.map((x) => x.e1rm)) : null;
-  }, [s.sessions, ex.exId]);
   const ref = oneRmRef(s, ex.exId);
   const step = loadStep(s, ex.exId);
   const rpeT = ex.targetRpe ?? (guide?.rpe ? Number(String(guide.rpe).split('-').pop()) : null);
@@ -312,7 +309,7 @@ function ExerciseCard({ s, ses, ex, idx, guide }) {
             const warm = isWarmup(st);
             if (!warm) workN++;
             const prev = warm ? null : last?.sets[workN - 1];
-            const isPr = st.done && !warm && prevBest != null && setE1rm(st) > prevBest;
+            const isPr = !!prs?.[j];
             const a = st.auto || {};
             return html`
               <tr class=${`${st.done ? 'done' : ''} ${warm ? 'warm' : ''}`} key=${j}>

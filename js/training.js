@@ -61,21 +61,59 @@ export function bestE1rm(s, exId) {
   return h.length ? Math.max(...h.map((x) => x.e1rm)) : 0;
 }
 
-// PRs: uma série cujo 1RM estimado supera o melhor anterior do exercício.
-// A primeira vez que o exercício aparece não conta como PR.
+// PR: série cujo 1RM estimado supera tudo o que veio antes, incluindo as séries anteriores do mesmo
+// treino. Repetir (ou fazer menos que) uma carga × repetições já feita nunca é PR, mesmo com RPE
+// menor. A primeira vez que o exercício aparece também não conta.
+const newBook = () => ({ best: null, done: [] });
+const beats = (book, st) => {
+  const kg = Number(st.kg) || 0;
+  const reps = Number(st.reps) || 0;
+  return setE1rm(st) > (book.best ?? 0) && !book.done.some((d) => d.kg >= kg && d.reps >= reps);
+};
+const record = (book, st) => {
+  if (beats(book, st)) book.best = setE1rm(st);
+  book.done.push({ kg: Number(st.kg) || 0, reps: Number(st.reps) || 0 });
+};
+
+/** Quais séries da lista (em ordem) bateram recorde. Avança o livro do exercício. */
+function runSets(book, sets) {
+  const first = book.best == null; // estreia do exercício: só cria a referência
+  return sets.map((st) => {
+    if (!isWorking(st)) return false;
+    const pr = !first && beats(book, st);
+    record(book, st);
+    return pr;
+  });
+}
+
+/** Recordes para mostrar durante o treino: para cada bloco de exercício, quais séries são PR. */
+export function sessionPrFlags(s, ses) {
+  const ids = new Set(ses.exercises.map((e) => e.exId));
+  const books = {};
+  for (const id of ids) books[id] = newBook();
+  for (const x of finishedSessions(s)) {
+    if (x.id === ses.id || x.date > ses.date) continue;
+    for (const ex of x.exercises) if (ids.has(ex.exId)) ex.sets.filter(isWorking).forEach((st) => record(books[ex.exId], st));
+  }
+  const fresh = new Set(Object.keys(books).filter((id) => books[id].best == null));
+  return ses.exercises.map((ex) => { const f = runSets(books[ex.exId], ex.sets); return fresh.has(ex.exId) ? f.map(() => false) : f; });
+}
+
+/** Um recorde por exercício em cada treino, com a melhor marca do dia. */
 export function computePRs(s) {
-  const best = {};
+  const books = {};
   const prs = [];
   for (const ses of finishedSessions(s)) {
+    const today = {};
+    const fresh = new Set();
     for (const ex of ses.exercises) {
-      const sets = ex.sets.filter(isWorking);
-      if (!sets.length) continue;
-      const top = Math.max(...sets.map(setE1rm));
-      if (best[ex.exId] != null && top > best[ex.exId]) {
-        prs.push({ sessionId: ses.id, date: ses.date, exId: ex.exId, e1rm: top, prev: best[ex.exId] });
-      }
-      best[ex.exId] = Math.max(best[ex.exId] ?? 0, top);
+      const book = (books[ex.exId] ??= newBook());
+      if (book.best == null) fresh.add(ex.exId);
+      const prev = today[ex.exId]?.prev ?? book.best;
+      const hit = runSets(book, ex.sets).some(Boolean);
+      if (hit && !fresh.has(ex.exId)) today[ex.exId] = { sessionId: ses.id, date: ses.date, exId: ex.exId, e1rm: book.best, prev };
     }
+    prs.push(...Object.values(today));
   }
   return prs;
 }

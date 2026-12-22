@@ -152,6 +152,13 @@ const X = {
   'power-clean': ['B', 'c', 'power', 'p'],
   'salto-vertical': ['', 'c', 'power', 'p'],
   'push-press': ['B', 'c', 'vpush', 'hp'],
+  'arranco': ['B', 'c', 'power', 'p'],
+  'arremesso': ['B', 'c', 'power', 'p'],
+  'arranco-potencia': ['B', 'c', 'power', 'p'],
+  'puxada-arranco': ['B', 'c', 'hinge', 'h'],
+  'puxada-arremesso': ['B', 'c', 'hinge', 'h'],
+  'jerk': ['B', 'c', 'vpush', 'hp'],
+  'agachamento-overhead': ['B', 'c', 'squat', ''],
   'desenvolvimento': ['B', 'c', 'vpush', 'mh'],
   'desenvolvimento-halter': ['H', 'c', 'vpush', ''],
   'desenvolvimento-maquina': ['M', 'c', 'vpush', ''],
@@ -259,6 +266,21 @@ export const SPLITS = {
   ppl6: { label: 'Push / Pull / Legs 2×', days: 6, desc: 'Alta frequência e volume — para avançados.', d: [D('A', 'Push A', PUSH), D('B', 'Pull A', PULL), D('C', 'Legs A', LEGS), D('D', 'Push B', PUSH), D('E', 'Pull B', PULL), D('F', 'Legs B', LEGS)] },
   ul6: { label: 'Superior / Inferior 3×', days: 6, desc: 'Cada grupo 3× por semana.', d: [D('A', 'Superior A', UP), D('B', 'Inferior A', LO), D('C', 'Superior B', UP), D('D', 'Inferior B', LO), D('E', 'Superior C', UP), D('F', 'Inferior C', LO)] },
 };
+Object.assign(SPLITS, {
+  ab2: { label: 'Push / Pull com pernas', days: 2, desc: 'Empurrar + quadríceps e puxar + posterior.', d: [D('A', 'Push e quadríceps', ['peito', 'quadriceps', 'ombros', 'triceps', 'abdomen']), D('B', 'Pull e posterior', ['costas', 'posterior', 'gluteos', 'biceps', 'panturrilha', 'trapezio', 'antebraco', 'pescoco'])] },
+  abc3: { label: 'ABC', days: 3, desc: 'Peito/tríceps · costas/bíceps · pernas/ombros.', d: [D('A', 'Peito e tríceps', ['peito', 'triceps', 'abdomen']), D('B', 'Costas e bíceps', ['costas', 'biceps', 'trapezio', 'antebraco', 'pescoco']), D('C', 'Pernas e ombros', ['quadriceps', 'posterior', 'ombros', 'gluteos', 'panturrilha'])] },
+  pplbr4: { label: 'PPL + Braços', days: 4, desc: 'Push, pull, legs e um dia só de braços e deltoide.', d: [D('A', 'Push', PUSH), D('B', 'Pull', PULL), D('C', 'Legs', LEGS), D('D', 'Braços', ['biceps', 'triceps', 'antebraco', 'ombros'])] },
+  pplfb4: { label: 'PPL + Corpo todo', days: 4, desc: 'Três dias focados e um que repete tudo.', d: [D('A', 'Push', PUSH), D('B', 'Pull', PULL), D('C', 'Legs', LEGS), D('D', 'Corpo todo', FB)] },
+  tm4: { label: 'Torso / Membros', days: 4, desc: 'Braços vão para o dia de pernas: chegam descansados.', d: ['A', 'B'].flatMap((v, i) => [D(i ? 'C' : 'A', `Torso ${v}`, ['peito', 'costas', 'ombros', 'trapezio', 'pescoco']), D(i ? 'D' : 'B', `Membros ${v}`, ['quadriceps', 'posterior', 'biceps', 'triceps', 'gluteos', 'panturrilha', 'antebraco', 'abdomen'])]) },
+  pp4: { label: 'Push / Pull 2×', days: 4, desc: 'Pernas divididas entre empurrar (quadríceps) e puxar (posterior).', d: ['A', 'B'].flatMap((v, i) => [D(i ? 'C' : 'A', `Push ${v}`, ['peito', 'quadriceps', 'ombros', 'triceps', 'panturrilha']), D(i ? 'D' : 'B', `Pull ${v}`, ['costas', 'posterior', 'biceps', 'gluteos', 'trapezio', 'antebraco', 'abdomen', 'pescoco'])]) },
+  glut4: { label: 'Ênfase em glúteos e pernas', days: 4, desc: 'Três dias de inferior com ângulos diferentes e um de superior.', d: [D('A', 'Glúteo e posterior', ['gluteos', 'posterior', 'panturrilha', 'abdomen']), D('B', 'Superior', UP), D('C', 'Quadríceps e glúteo', ['quadriceps', 'gluteos', 'panturrilha']), D('D', 'Corpo todo', FB)] },
+  pplul5: { label: 'PPL + Superior / Inferior', days: 5, desc: 'Começa com os dias focados e fecha com dois amplos.', d: [D('A', 'Push', PUSH), D('B', 'Pull', PULL), D('C', 'Legs', LEGS), D('D', 'Superior', UP), D('E', 'Inferior', LO)] },
+  pplbr5: { label: 'PPL + Superior + Braços', days: 5, desc: 'Tronco 2× e um dia extra para braços.', d: [D('A', 'Push', PUSH), D('B', 'Pull', PULL), D('C', 'Legs', LEGS), D('D', 'Superior', UP), D('E', 'Braços', ['biceps', 'triceps', 'antebraco', 'ombros'])] },
+  sup5: { label: 'Superior 3× / Inferior 2×', days: 5, desc: 'Para quem quer priorizar o tronco.', d: [D('A', 'Superior A', UP), D('B', 'Inferior A', LO), D('C', 'Superior B', UP), D('D', 'Inferior B', LO), D('E', 'Superior C', UP)] },
+  fb5: { label: 'Corpo todo', days: 5, desc: 'Um pouco de tudo todo dia: pouco volume por sessão.', d: ['A', 'B', 'C', 'D', 'E'].map((v) => D(v, `Corpo todo ${v}`, FB)) },
+  arnold6: { label: 'Peito e costas / Ombros e braços / Pernas', days: 6, desc: 'Antagonistas juntos, 2× por semana.', d: ['A', 'B'].flatMap((v, i) => [D(i ? 'D' : 'A', `Peito e costas ${v}`, ['peito', 'costas', 'abdomen']), D(i ? 'E' : 'B', `Ombros e braços ${v}`, ['ombros', 'biceps', 'triceps', 'antebraco', 'trapezio', 'pescoco']), D(i ? 'F' : 'C', `Pernas ${v}`, ['quadriceps', 'posterior', 'gluteos', 'panturrilha'])]) },
+  abc6: { label: 'ABC 2×', days: 6, desc: 'Peito/tríceps · costas/bíceps · pernas/ombros, duas vezes.', d: ['A', 'B'].flatMap((v, i) => [D(i ? 'D' : 'A', `Peito e tríceps ${v}`, ['peito', 'triceps', 'abdomen']), D(i ? 'E' : 'B', `Costas e bíceps ${v}`, ['costas', 'biceps', 'trapezio', 'antebraco', 'pescoco']), D(i ? 'F' : 'C', `Pernas e ombros ${v}`, ['quadriceps', 'posterior', 'ombros', 'gluteos', 'panturrilha'])]) },
+});
 export const splitsFor = (days) => Object.entries(SPLITS).filter(([, s]) => s.days === days).map(([k]) => k);
 
 // Técnicas avançadas (glossário das planilhas + clássicos).

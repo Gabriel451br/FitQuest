@@ -1678,3 +1678,25 @@ h2.tw-title button { all: unset; cursor: text; }
 :root[data-theme='dark'] { --good-t: #2fdc8b; --bad-t: #ff8a5c; }
 :is(.ph-meas, .ph-sym, .ph-sec, .as-res, .ev-rows, .ev-nums, .hm) .ok { background: none; padding: 0; color: var(--good-t); }
 :is(.ph-meas, .ph-sym, .ph-sec, .as-res, .ev-rows, .ev-nums, .hm) .danger { background: none; padding: 0; color: var(--bad-t); }
+
+/* ---------- Montador: métodos ---------- */
+.gb-meths { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; margin-right: -16px; padding-right: 16px; }
+.gb-meths button { flex: 0 0 168px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; padding: 13px 14px; border: 1px solid var(--hair-2); border-radius: var(--r); background: var(--surface); color: var(--ink); text-align: left; }
+.gb-meths b { font-size: 15px; line-height: 1.2; }
+.gb-meths small { font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.gb-meths span { margin-top: auto; padding-top: 6px; font-size: 12px; font-weight: 600; }
+.gb-meth { align-items: flex-start; }
+.gb-meth .cl-radio { margin-top: 2px; }
+.gb-meth-i { display: block; margin-top: 3px; }
+.gb-meth-d { display: block; margin-top: 8px; font-size: 13.5px; line-height: 1.45; }
+.gb-mdays { display: flex; flex-direction: column; border: 1px solid var(--hair-2); border-radius: var(--r); background: var(--surface); }
+.gb-mdays div { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.gb-mdays div + div { border-top: 1px solid var(--hair); }
+.gb-mdays small { width: 32px; color: var(--ink-2); font-size: 12.5px; }
+.gb-mdays b { font-family: var(--mono); }
+.gb-sug p { margin: 0; font-size: 13.5px; line-height: 1.4; }
+.gb-sug .btn { align-self: flex-start; }
+.gb-weeks { display: flex; flex-direction: column; }
+.gb-weeks div { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 13.5px; line-height: 1.4; }
+.gb-weeks b { flex: 0 0 42px; font-family: var(--mono); }
+.gb-weeks .dl { color: var(--ink-2); }

@@ -65,9 +65,12 @@ export function prescribe(item, ctx = {}) {
 
   if (prog === 'pct') {
     const inc = (item.pctStep ?? 2.5) * (week - 1);
-    const src = item.groups?.length ? item.groups : [g(item.sets || 3, item.reps || '5', item.pct ?? 70)];
+    // semanas escritas uma a uma (métodos russo, chinês, DUP…): a lista repete ao terminar
+    const wk = item.wk?.length ? item.wk[(week - 1) % item.wk.length].map(([sets, reps, pct, kind]) => g(sets, reps, pct, kind ?? 'work', { fixed: true })) : null;
+    const src = wk ?? (item.groups?.length ? item.groups : [g(item.sets || 3, item.reps || '5', item.pct ?? 70)]);
     groups = src.map((x) => ({ ...x, reps: String(x.reps), pct: x.pct != null ? Math.round((x.pct + (x.fixed ? 0 : inc)) * 10) / 10 : null }));
-    if (ctx.deload) groups = groups.map((x) => ({ ...x, sets: Math.max(1, Math.round(x.sets * 0.6)), pct: x.pct ? x.pct - 10 : null, kind: x.kind === 'amrap' ? 'work' : x.kind, reps: String(x.reps).replace('+', '') }));
+    // as semanas escritas já trazem o próprio deload
+    if (ctx.deload && !wk) groups = groups.map((x) => ({ ...x, sets: Math.max(1, Math.round(x.sets * 0.6)), pct: x.pct ? x.pct - 10 : null, kind: x.kind === 'amrap' ? 'work' : x.kind, reps: String(x.reps).replace('+', '') }));
     text = groups.map((x) => `${x.sets}×${x.reps}${x.pct ? ` @${f(x.pct)}%` : ''}${x.kind === 'amrap' ? ' AMRAP' : x.kind === 'cluster' ? ' cluster' : x.kind === 'speed' ? ' speed' : ''}`).join(' + ');
   } else if (prog === 'w531') {
     base = tm;
@@ -79,13 +82,15 @@ export function prescribe(item, ctx = {}) {
     text = `${['5s', '3s', '5/3/1', 'Deload'][ctx.deload ? 3 : wk]} · TM ${tm ? Math.round(tm) + ' kg' : '90% do 1RM'}: ${groups.map((x) => `${x.sets > 1 ? x.sets + '×' : ''}${x.reps} @${f(x.pct)}%`).join(' · ')}`;
   } else if (prog === 'jugg') {
     base = tm;
-    const wave = JUGG_WAVES[item.wave ?? ctx.wave ?? 8] ?? JUGG_WAVES[8];
+    // 'auto': ondas de 10, 8, 5 e 3 em sequência, 4 semanas cada
+    const waveN = item.wave === 'auto' ? [10, 8, 5, 3][Math.floor((week - 1) / 4) % 4] : item.wave ?? ctx.wave ?? 8;
+    const wave = JUGG_WAVES[waveN] ?? JUGG_WAVES[8];
     const phase = ctx.deload ? 3 : (week - 1) % 4;
     if (phase === 3) groups = DELOAD.map(([p, r]) => g(1, r, p));
     else if (phase === 2) groups = [g(1, 5, 50, 'warmup'), g(1, 3, 60, 'warmup'), g(1, 1, 70, 'warmup'), g(1, `${wave[2].reps}+`, wave[2].pct, 'amrap')];
     else groups = [g(wave[phase].sets, wave[phase].reps, wave[phase].pct)];
     const nm = ['Acumulação', 'Intensificação', 'Realização', 'Deload'][phase];
-    text = `Onda de ${item.wave ?? ctx.wave ?? 8}s · ${nm}: ${groups.filter((x) => x.kind !== 'warmup').map((x) => `${x.sets}×${x.reps} @${f(x.pct)}% TM`).join(' + ')}${phase === 2 ? ` (padrão ${wave[2].reps}; cada rep a mais sobe o TM)` : ''}`;
+    text = `Onda de ${waveN}s · ${nm}: ${groups.filter((x) => x.kind !== 'warmup').map((x) => `${x.sets}×${x.reps} @${f(x.pct)}% TM`).join(' + ')}${phase === 2 ? ` (padrão ${wave[2].reps}; cada rep a mais sobe o TM)` : ''}`;
   } else if (prog === 'haack') {
     const range = parseRepRange(item.reps) ?? { min: 3, max: 3 };
     const reps = range.max;

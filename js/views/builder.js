@@ -8,17 +8,20 @@ import { followProgram, ARCHIVE } from '../actions.js';
 import { instantiateProgram } from '../data/programs.js';
 import { MUSCLES } from '../data/exercises.js';
 import { LANDMARKS, MUSCLE_ORDER, PRIORITIES, LEVELS, GOALS, SPORTS, EQUIP, EQUIP_PRESETS, GEN_META, FOCUS_LIFTS, SPLITS, splitsFor, TECHNIQUES, REFERENCES, MAIN_PROGS, ACC_PROGS } from '../data/gendb.js';
-import { defaultCfg, defaultSplit, defaultPrio, defaultWeekdays, suggestedSets, weeklyTargets, volumeZone, planVolume, buildPlan, fitToTime, dayMinutes, alternatives, exercisesOf, newItem, itemSummary, toTemplate, planName, exName, rpeText, available, WEEKDAYS, planRules } from '../generator.js';
+import { METHODS, METHOD_TYPES } from '../data/methods.js';
+import { muscleReport, suggestFocus } from '../physique.js';
+import { methodCfg, methodDays, defaultCfg, defaultSplit, defaultPrio, defaultWeekdays, suggestedSets, weeklyTargets, volumeZone, planVolume, buildPlan, fitToTime, dayMinutes, alternatives, exercisesOf, newItem, itemSummary, toTemplate, planName, exName, rpeText, available, WEEKDAYS, planRules } from '../generator.js';
 import { PROGRESSIONS, blockProgress } from '../programs.js';
 import { SCHEMES } from '../periodization.js';
 import { oneRmRef } from '../training.js';
 import { BodyMap } from './bodymap.js';
 import { openProgram } from './programs.js';
 import { openTemplates } from './routines.js';
-import { uid } from '../util.js';
+import { uid, dateKey } from '../util.js';
 import { MICROS } from '../macro.js';
 
 export const genPrograms = (s) => (s.programs ?? []).filter((p) => p.kind === 'gen');
+const daysLabel = (k) => { const d = methodDays(k); return `${d.join(' ou ')} dias · ${METHODS[k].weeks} semanas`; };
 const progInfo = (k) => SCHEMES[k] ?? PROGRESSIONS[k] ?? { label: k, desc: '' };
 
 // --- Aba Montar -------------------------------------------------------------------------------
@@ -30,9 +33,13 @@ export function BuildTab({ s }) {
       <div class="gb-hero">
         <span class="cl-kicker">Montador de treino</span>
         <h2>Seu treino, do seu jeito.</h2>
-        <p>Escolha o objetivo, os dias, os grupos que quer priorizar e o volume por grupo (mínimo efetivo → ideal → máximo). O app sugere os exercícios, a intensidade (RPE, RIR ou %RM) e como progredir — e você ajusta tudo.</p>
+        <p>Parta do seu objetivo ou de um método pronto. O app monta os dias, o volume por grupo e a progressão, e você ajusta tudo.</p>
         <button class="btn primary block" onClick=${() => openBuilder()}><${Icon} name="plus" size="16" />Montar treino personalizado</button>
       </div>
+      <section class="tr-sec">
+        <div class="tr-sec-head"><h3>Métodos</h3></div>
+        <div class="gb-meths">${Object.entries(METHODS).map(([k, m]) => html`<button key=${k} onClick=${() => openBuilder(null, { preset: { method: k } })}><b>${m.label}</b><small>${m.tag}</small><span>${daysLabel(k)}</span></button>`)}</div>
+      </section>
       ${list.length > 0 && html`
         <section class="tr-sec">
           <div class="tr-sec-head"><h3>Meus treinos montados</h3></div>
@@ -81,7 +88,7 @@ export function openBuilder(programId = null, opts = {}) {
 
 const STEPS = [['objetivo', 'Objetivo'], ['rotina', 'Rotina'], ['foco', 'Foco'], ['volume', 'Volume'], ['intensidade', 'Intensidade'], ['exercicios', 'Exercícios'], ['revisar', 'Revisar']];
 // campos que mudam o plano gerado (se mudarem, os exercícios são sugeridos de novo)
-const planKey = (c) => JSON.stringify([c.goal, c.level, c.sport, c.split, c.weekdays, c.equip, c.focusLifts, c.prio, c.sets, c.ref, c.mainProg, c.accProg, c.warmup, c.feeder, c.topset, c.techOn, c.techs]);
+const planKey = (c) => JSON.stringify([c.method, c.method ? c.days : null, c.goal, c.level, c.sport, c.split, c.weekdays, c.equip, c.focusLifts, c.prio, c.sets, c.ref, c.mainProg, c.accProg, c.warmup, c.feeder, c.topset, c.techOn, c.techs]);
 
 function Builder({ programId, close, opts = {} }) {
   const s = getState();
@@ -89,7 +96,7 @@ function Builder({ programId, close, opts = {} }) {
   const [cfg, setCfg] = useState(() => {
     if (prog?.gen?.cfg) return { ...structuredClone(prog.gen.cfg), ...(opts.preset ?? {}) };
     const pre = opts.preset ?? {};
-    const c = defaultCfg(pre.goal ?? 'hipertrofia', pre);
+    const c = pre.method ? methodCfg(pre.method, pre) : defaultCfg(pre.goal ?? 'hipertrofia', pre);
     return { ...c, oneRm: prefillRm(s, c.focusLifts, {}) };
   });
   const [days, setDays] = useState(() => (prog?.gen?.days ? structuredClone(prog.gen.days) : null));
@@ -99,6 +106,7 @@ function Builder({ programId, close, opts = {} }) {
   const set = (patch) => setCfg((c) => ({ ...c, ...(typeof patch === 'function' ? patch(c) : patch) }));
 
   const go = async (to) => {
+    if (cfg.method && cfg.weekdays.length !== cfg.days && to !== 'objetivo') { setStep('rotina'); toast(`Marque ${methodDays(cfg.method).join(' ou ')} dias para este método`); return; }
     if (to === 'exercicios' || to === 'revisar') {
       const k = planKey(cfg);
       if (!days || k !== key) {
@@ -160,7 +168,24 @@ function GoalStep({ s, cfg, setCfg }) {
     for (const m of c.bodyFocus ?? []) prio[m] = 'foco';
     return { ...d, prio, ...(c.bodyFocus ? { bodyFocus: c.bodyFocus } : {}), split: defaultSplit(c.days, goal, c.level), oneRm: prefillRm(s, d.focusLifts, c.oneRm ?? {}) };
   });
+  const [mode, setMode] = useState(cfg.method ? 'metodo' : 'objetivo');
+  const [type, setType] = useState('todos');
+  const pickMethod = (k) => setCfg((c) => { const d = methodCfg(k, { ...c, level: METHODS[k].level }); return { ...d, oneRm: prefillRm(s, d.focusLifts, c.oneRm ?? {}) }; });
+  const seg = html`<${Seg} value=${mode} onChange=${(v) => { setMode(v); if (v === 'objetivo' && cfg.method) pickGoal(cfg.goal); }} options=${[['objetivo', 'Por objetivo'], ['metodo', 'Por método']]} />`;
+  if (mode === 'metodo') return html`
+    ${seg}
+    <div class="chips">${METHOD_TYPES.map(([k, l]) => html`<button class=${`chip ${type === k ? 'on' : ''}`} onClick=${() => setType(k)}>${l}</button>`)}</div>
+    <div class="cl-goals">
+      ${Object.entries(METHODS).filter(([, m]) => type === 'todos' || m.type === type).map(([k, m]) => html`
+        <button key=${k} class=${`cl-opt gb-meth ${cfg.method === k ? 'on' : ''}`} aria-pressed=${cfg.method === k} onClick=${() => pickMethod(k)}>
+          <span class="cl-radio"></span>
+          <span class="grow"><b>${m.label}</b><small>${m.tag}</small><small class="gb-meth-i">${daysLabel(k)} · ${LEVELS[m.level].label}</small>${cfg.method === k && html`<span class="gb-meth-d">${m.desc}</span>`}</span>
+        </button>`)}
+    </div>
+    ${!cfg.method && html`<p class="tr-row-s">Escolha um método para continuar por aqui, ou volte para “Por objetivo”.</p>`}
+  `;
   return html`
+    ${seg}
     <p class="cl-lead">Qual é o objetivo principal deste treino?</p>
     <div class="cl-goals">
       ${Object.entries(GOALS).map(([k, g]) => html`
@@ -190,6 +215,11 @@ function RoutineStep({ cfg, set }) {
     const w = c.weekdays.includes(d) ? c.weekdays.filter((x) => x !== d) : [...c.weekdays, d].sort();
     if (w.length < 2 || w.length > 6) { toast(w.length < 2 ? 'Mínimo de 2 dias' : 'Máximo de 6 dias'); return {}; }
     const days = w.length;
+    if (c.method && days !== c.days) {
+      if (!methodDays(c.method).includes(days)) { toast(`${METHODS[c.method].label} usa ${methodDays(c.method).join(' ou ')} dias. Troque um dia por outro.`); return { weekdays: w }; }
+      return { weekdays: w, days };
+    }
+    if (c.method) return { weekdays: w };
     return { weekdays: w, days, split: days === c.days ? c.split : defaultSplit(days, c.goal, c.level) };
   });
   const toggleEq = (k) => set((c) => ({ equip: c.equip.includes(k) ? c.equip.filter((x) => x !== k) : [...c.equip, k] }));
@@ -198,9 +228,12 @@ function RoutineStep({ cfg, set }) {
     <div class="gb-block">
       <h4>Dias de treino</h4>
       <div class="gb-week">${WEEKDAYS.map((d, j) => html`<button key=${j} class=${cfg.weekdays.includes(j) ? 'on' : ''} aria-pressed=${cfg.weekdays.includes(j)} onClick=${() => toggleDay(j)}>${d}</button>`)}</div>
-      <p class="tr-row-s">${cfg.days} dias por semana. Dica: evite dias seguidos treinando os mesmos grupos.</p>
+      <p class="tr-row-s">${cfg.weekdays.length} dias por semana. Dica: evite dias seguidos treinando os mesmos grupos.</p>
     </div>
-    <div class="gb-block">
+    ${cfg.method ? html`<div class="gb-block">
+      <h4>Dias do ${METHODS[cfg.method].label}</h4>
+      <div class="gb-mdays">${(METHODS[cfg.method].plans[cfg.days] ?? []).map((d, j) => html`<div key=${j}><small>${WEEKDAYS[cfg.weekdays[j]] ?? '—'}</small><b>${d.code}</b><span>${d.name}</span></div>`)}</div>
+    </div>` : html`<div class="gb-block">
       <h4>Divisão</h4>
       <div class="cl-goals">
         ${splitsFor(cfg.days).map((k) => {
@@ -212,7 +245,7 @@ function RoutineStep({ cfg, set }) {
             </button>`;
         })}
       </div>
-    </div>
+    </div>`}
     <div class="gb-block">
       <h4>Tempo por treino</h4>
       <${Seg} value=${cfg.minutes} onChange=${(v) => set({ minutes: v })} options=${[[45, '45 min'], [60, '60 min'], [75, '75 min'], [90, '90 min']]} />
@@ -242,8 +275,25 @@ function FocusStep({ s, cfg, set }) {
     return { focusLifts: f, oneRm: prefillRm(s, f, c.oneRm ?? {}) };
   });
   const focos = MUSCLE_ORDER.filter((m) => cfg.prio[m] === 'foco');
+  const method = METHODS[cfg.method];
+  const sug = useMemo(() => suggestFocus(muscleReport(s, dateKey())).slice(0, 3), []);
   return html`
-    ${G.main && html`
+    ${method && cfg.focusLifts.length > 0 && html`
+      <div class="gb-block">
+        <h4>Seus máximos</h4>
+        <p class="tr-row-s">As cargas do ${method.label} saem daqui. Pode ser uma estimativa.</p>
+        <div class="gb-rms">${cfg.focusLifts.map((id) => html`
+          <label key=${id} class="gb-rm"><span>${exName(id)}</span>
+            <span class="gb-rm-in"><${NumInput} value=${cfg.oneRm?.[id] ?? null} onInput=${(v) => set((c) => ({ oneRm: { ...c.oneRm, [id]: v } }))} unit="kg 1RM" step="2.5" placeholder="—" /></span>
+          </label>`)}</div>
+      </div>`}
+    ${sug.length > 0 && html`
+      <div class="gb-block gb-sug">
+        <h4>Pela sua avaliação e seu histórico</h4>
+        ${sug.map((x) => html`<p key=${x.m}><b>${MUSCLES[x.m]}</b>: ${x.why.join(', ')}</p>`)}
+        <button class="btn sm" onClick=${() => { set((c) => ({ prio: { ...c.prio, ...Object.fromEntries(sug.map((x) => [x.m, 'foco'])) }, sets: {}, bodyFocus: sug.map((x) => x.m) })); toast('Foco aplicado'); }}><${Icon} name="target" size="14" />Usar como foco</button>
+      </div>`}
+    ${G.main && !method && html`
       <div class="gb-block">
         <h4>Levantamentos foco</h4>
         <p class="tr-row-s">Ganham dia pesado (top set) e dia de volume/variação. Escolha 1 ou mais.</p>
@@ -271,7 +321,7 @@ function FocusStep({ s, cfg, set }) {
             <div class="gb-pseg">${PRIORITIES.map(([k, l]) => html`<button class=${`${cfg.prio[m] === k ? 'on' : ''} p-${k}`} title=${l} onClick=${() => { setSel(m); setPrio(m, k); }}>${k === 'off' ? '–' : l}</button>`)}</div>
           </div>`)}
       </div>
-      <button class="tr-link" onClick=${() => set({ prio: defaultPrio(cfg.goal, cfg.sport), sets: {} })}>Restaurar padrão</button>
+      <button class="tr-link" onClick=${() => set({ prio: method ? methodCfg(cfg.method, { days: cfg.days }).prio : defaultPrio(cfg.goal, cfg.sport), sets: {} })}>Restaurar padrão</button>
     </div>
   `;
 }
@@ -305,7 +355,7 @@ function VolumeStep({ cfg, set }) {
         return html`
           <div class="gb-vol" key=${m}>
             <div class="gb-vol-h">
-              <span class="grow"><b>${MUSCLES[m]}</b> <small class=${`gb-pr p-${cfg.prio[m]}`}>${PRIO_LABEL[cfg.prio[m]]}</small>${custom ? html` <button class="tr-link" onClick=${() => set((c) => { const x = { ...c.sets }; delete x[m]; return { sets: x }; })}>sugerido: ${suggestedSets(cfg, m)}</button>` : ''}</span>
+              <span class="grow"><b>${MUSCLES[m]}</b> <small class=${`gb-pr p-${cfg.prio[m]}`}>${PRIO_LABEL[cfg.prio[m]]}</small>${custom ? html` <button class="tr-link" onClick=${() => set((c) => { const x = { ...c.sets }; delete x[m]; return { sets: x }; })}>sugerido: ${cfg.method ? weeklyTargets({ ...cfg, sets: {} })[m] : suggestedSets(cfg, m)}</button>` : ''}</span>
               <span class="gb-step">
                 <button aria-label="Menos" onClick=${() => setSets(m, v - 1)}>−</button>
                 <b class=${`z-t-${z}`}>${v}</b>
@@ -337,14 +387,19 @@ function IntensityStep({ cfg, set }) {
     const ok = p ? ['pct', 'w531', 'jugg', 'linear'] : ['haack', 'topset', 'linear'];
     return { ref, mainProg: ok.includes(c.mainProg) ? c.mainProg : ok[0] };
   });
+  const method = METHODS[cfg.method];
   const toggleTech = (t) => set((c) => ({ techs: c.techs.includes(t) ? c.techs.filter((x) => x !== t) : [...c.techs, t] }));
   return html`
-    <div class="gb-block">
+    ${method ? html`<div class="gb-block">
+      <h4>Como o ${method.label} progride</h4>
+      <ul class="gb-rules">${method.rules.map((r) => html`<li>${r}</li>`)}</ul>
+      ${!cfg.micros?.length && method.weekPlan && html`<div class="gb-weeks">${method.weekPlan.map((x) => html`<div class=${x.deload ? 'dl' : ''}><b>${x.from === x.to ? `S${x.from}` : `S${x.from}–${x.to}`}</b><span>${x.text}</span></div>`)}</div>`}
+    </div>` : html`<div class="gb-block">
       <h4>Referência de intensidade</h4>
       <${Seg} value=${cfg.ref} onChange=${setRef} options=${Object.entries(REFERENCES).map(([k, r]) => [k, r.label])} />
       <p class="tr-row-s">${REFERENCES[cfg.ref].hint}${!G.main && pctRef ? ' Em hipertrofia, %RM vale para os compostos; os isolados seguem por reps/RPE.' : ''}</p>
-    </div>
-    ${G.main && html`
+    </div>`}
+    ${G.main && !method && html`
       <div class="gb-block">
         <h4>Progressão dos levantamentos foco</h4>
         <div class="cl-goals">${mainOpts.map((k) => html`
@@ -352,20 +407,20 @@ function IntensityStep({ cfg, set }) {
             <span class="cl-radio"></span><span class="grow"><b>${progInfo(k).label}</b><small>${progInfo(k).desc}</small></span>
           </button>`)}</div>
       </div>`}
-    <div class="gb-block">
-      <h4>Progressão ${G.main ? 'dos acessórios' : 'dos exercícios'}</h4>
+    ${!method?.own && html`<div class="gb-block">
+      <h4>Progressão ${G.main || method ? 'dos acessórios' : 'dos exercícios'}</h4>
       <div class="cl-goals">${ACC_PROGS.map((k) => html`
         <button key=${k} class=${`cl-opt ${cfg.accProg === k ? 'on' : ''}`} onClick=${() => set({ accProg: k })}>
           <span class="cl-radio"></span><span class="grow"><b>${progInfo(k).label}</b><small>${progInfo(k).desc}</small></span>
         </button>`)}</div>
       <p class="tr-row-s">Durante o treino o app mostra a sugestão da próxima carga/reps de cada exercício por essa regra.</p>
-    </div>
+    </div>`}
     ${cfg.micros?.length ? html`
     <div class="gb-block">
       <h4>Ciclo — mesociclo ${cfg.mesoCode ?? ''} da periodização</h4>
       <div class="mc-micros">${cfg.micros.map((m, j) => html`<span key=${j} class="mc-micro" style=${`--c:${MICROS[m]?.color}`}><small>S${j + 1}</small>${m}</span>`)}</div>
       <p class="tr-row-s">As ${cfg.micros.length} semanas seguem os microciclos do plano: ${[...new Set(cfg.micros)].map((m) => `${m} = ${MICROS[m]?.label.toLowerCase()}`).join(', ')}. Para mudar, edite o mesociclo na periodização.</p>
-    </div>` : html`
+    </div>` : method?.weekPlan ? '' : html`
     <div class="gb-block">
       <h4>Ciclo</h4>
       <${Seg} value=${cfg.weeks} onChange=${(v) => set({ weeks: v })} options=${[[4, '4 sem'], [6, '6 sem'], [8, '8 sem'], [10, '10 sem'], [12, '12 sem']]} />
@@ -514,8 +569,8 @@ function ReviewStep({ cfg, set, days }) {
     <div class="gb-sum">
       <div><small>Objetivo</small><b>${G.label}</b></div>
       <div><small>Dias</small><b>${days.map((d) => WEEKDAYS[d.weekday] ?? d.code).join(' · ')}</b></div>
-      <div><small>Divisão</small><b>${SPLITS[cfg.split]?.label}</b></div>
-      <div><small>Ciclo</small><b>${cfg.micros?.length ? `${cfg.mesoCode ?? 'Mesociclo'} · ${cfg.micros.length} sem` : `${cfg.weeks} semanas${cfg.deload ? ' + deload' : ''}`}</b></div>
+      <div><small>${cfg.method ? 'Método' : 'Divisão'}</small><b>${METHODS[cfg.method]?.label ?? SPLITS[cfg.split]?.label}</b></div>
+      <div><small>Ciclo</small><b>${cfg.micros?.length ? `${cfg.mesoCode ?? 'Mesociclo'} · ${cfg.micros.length} sem` : `${cfg.weeks} semanas${METHODS[cfg.method]?.weekPlan ? '' : cfg.deload ? ', com deload' : ''}`}</b></div>
       <div><small>Intensidade</small><b>${REFERENCES[cfg.ref].label}</b></div>
       <div><small>Tempo</small><b>${Math.min(...mins)}–${Math.max(...mins)} min</b></div>
     </div>

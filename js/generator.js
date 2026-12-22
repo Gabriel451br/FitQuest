@@ -3,6 +3,7 @@
 // → prescrição (RPE/RIR/%RM/híbrido, progressão, aquecimento/feeder/top set, técnicas) → tempo.
 // Tudo puro (sem DOM/estado) para ser testável; a tela fica em views/builder.js.
 import { LANDMARKS, MUSCLE_ORDER, BIG, LEVELS, GOALS, SPORTS, GEN_META, RANK, FOCUS_LIFTS, SPLITS, splitsFor, TECHNIQUES, REFERENCES, EQUIP_PRESETS } from './data/gendb.js';
+import { METHODS } from './data/methods.js';
 import { BASE_EXERCISES, MUSCLES } from './data/exercises.js';
 import { PROGRESSIONS } from './programs.js';
 import { SCHEMES, rpePct } from './periodization.js';
@@ -66,6 +67,22 @@ export function defaultCfg(goal = 'hipertrofia', over = {}) {
   };
 }
 
+/** Configuração de um método pronto, mantendo dias/equipamento escolhidos quando o método permite. */
+export function methodCfg(key, over = {}) {
+  const M = METHODS[key];
+  const opts = Object.keys(M.plans).map(Number);
+  const days = opts.includes(over.days) ? over.days : opts[opts.length - 1];
+  const wd = over.weekdays?.length === days ? over.weekdays : M.weekdays?.[days] ?? defaultWeekdays(days);
+  const c = defaultCfg(M.goal, { level: over.level ?? M.level, days });
+  const prio = Object.fromEntries(MUSCLE_ORDER.map((m) => [m, (over.bodyFocus ?? []).includes(m) ? 'foco' : 'normal']));
+  return {
+    ...c, ...(over.equip ? { equip: over.equip } : {}), method: key, days, weekdays: wd, minutes: M.minutes, focusLifts: [...M.lifts],
+    prio: { ...prio, pescoco: 'off' }, ref: M.ref, weeks: M.weeks, deload: true, feeder: M.goal !== 'hipertrofia',
+    ...(over.bodyFocus ? { bodyFocus: over.bodyFocus } : {}), ...(over.micros ? { micros: over.micros, mesoCode: over.mesoCode, weeks: over.micros.length } : {}), oneRm: over.oneRm ?? {},
+  };
+}
+export const methodDays = (key) => Object.keys(METHODS[key]?.plans ?? {}).map(Number);
+
 // --- Volume --------------------------------------------------------------------------------
 
 // Séries semanais sugeridas para um grupo, pela prioridade, nível e objetivo.
@@ -80,7 +97,25 @@ export function suggestedSets(cfg, m) {
   const v = Math.round(base * lv * (pr === 'foco' ? Math.max(g, 0.9) : g));
   return Math.min(L.mrv, Math.max(pr === 'foco' ? L.mev + 2 : L.mev, v));
 }
-export const weeklyTargets = (cfg) => Object.fromEntries(MUSCLE_ORDER.map((m) => [m, cfg.sets?.[m] ?? suggestedSets(cfg, m)]));
+export function weeklyTargets(cfg) {
+  if (METHODS[cfg.method]) return methodTargets(cfg);
+  return freeTargets(cfg);
+}
+// Num método o ponto de partida é o volume dele; prioridades e ajustes manuais mexem a partir daí.
+function methodTargets(cfg) {
+  const base = planVolume(methodBase(cfg).days);
+  return Object.fromEntries(MUSCLE_ORDER.map((m) => {
+    if (cfg.sets?.[m] != null) return [m, cfg.sets[m]];
+    const L = LANDMARKS[m];
+    const b = Math.round(base[m]);
+    const pr = cfg.prio?.[m] ?? 'normal';
+    if (pr === 'off') return [m, 0];
+    if (pr === 'manter') return [m, Math.min(b, Math.max(L.mv, Math.round(b * 0.6)))];
+    if (pr === 'foco') return [m, Math.max(b, Math.min(L.mrv, Math.max(L.mev + 2, Math.round(b * 1.35))))];
+    return [m, b];
+  }));
+}
+const freeTargets = (cfg) => Object.fromEntries(MUSCLE_ORDER.map((m) => [m, cfg.sets?.[m] ?? suggestedSets(cfg, m)]));
 
 // Zona de um volume frente aos marcos: 'off' | 'baixo' | 'manter' | 'ideal' | 'alto' | 'excesso'
 export function volumeZone(m, v) {
@@ -224,6 +259,7 @@ function accItem(id, cfg, role) {
  * Gera o plano: { days:[{code,name,weekday,exercises}], targets, volume, minutes:[], warnings }.
  */
 export function buildPlan(cfg) {
+  if (METHODS[cfg.method]) return buildMethod(cfg);
   const G = GOALS[cfg.goal] ?? GOALS.hipertrofia;
   const split = SPLITS[cfg.split] ?? SPLITS[defaultSplit(cfg.days, cfg.goal, cfg.level)];
   const equip = cfg.equip ?? EQUIP_PRESETS.completa;
@@ -341,6 +377,98 @@ export function buildPlan(cfg) {
   return { days: out, targets, volume, minutes, warnings, split: cfg.split };
 }
 
+// Dias do método com os exercícios resolvidos pelo equipamento (antes de prioridades e tempo).
+function methodBase(cfg) {
+  const M = METHODS[cfg.method];
+  const equip = cfg.equip ?? EQUIP_PRESETS.completa;
+  const plan = M.plans[cfg.days] ?? Object.values(M.plans)[0];
+  const warnings = [];
+  const days = plan.map((d, i) => {
+    const used = new Set();
+    const exercises = [];
+    for (const { ids, ...it } of d.items) {
+      const scheme = !!it.wk || ['w531', 'jugg', 'haack'].includes(it.prog);
+      const m = EX[ids[0]].primary;
+      let id = ids.find((x) => available(x, equip) && !used.has(x));
+      const swapped = scheme && id !== ids[0];
+      if (!id) id = [...RANK[m].c, ...RANK[m].i].find((x) => available(x, equip) && !used.has(x));
+      if (!id) continue;
+      used.add(id);
+      const type = it.role === 'main' || it.role === 'var' || it.role === 'power' ? it.role : GEN_META[id]?.type === 'c' ? 'c' : 'i';
+      if (swapped) {
+        // sem o levantamento do método não há %RM: vira série por RPE
+        warnings.push(`${exName(ids[0])} precisa de equipamento que você não marcou; entrou ${exName(id)}.`);
+        exercises.push({ exId: id, role: 'c', prog: 'topset', sets: 4, reps: '6-8', rpe: '8', rest: it.rest, warm: cfg.warmup ? 2 : 0 });
+        continue;
+      }
+      const heavy = type === 'main' || type === 'var';
+      const e = { exId: id, prog: cfg.accProg, ...it, role: type, reps: TIMED[id] ?? it.reps };
+      if (it.wk) { e.groups = it.wk[0].map(([sets, reps, pct, kind = 'work']) => ({ sets, reps: String(reps), pct, kind })); e.sets = e.groups.reduce((a, g) => a + g.sets, 0); e.reps = e.groups[0].reps; }
+      if (it.warm == null) e.warm = !cfg.warmup ? 0 : heavy ? (exercises.length ? 1 : 2) : type === 'c' && exercises.length < 2 ? (exercises.length ? 1 : 2) : 0;
+      else if (!cfg.warmup) e.warm = 0;
+      if (cfg.feeder && type === 'main') e.feed = 1;
+      if (!cfg.topset && e.prog === 'topset') e.prog = cfg.accProg;
+      exercises.push(e);
+    }
+    return { code: d.code, name: d.name, weekday: cfg.weekdays?.[i] ?? null, exercises };
+  });
+  return { days, warnings: [...new Set(warnings)] };
+}
+
+/** Método pronto adaptado: prioridades/volume mexem só nos acessórios; os principais ficam como são. */
+function buildMethod(cfg) {
+  const M = METHODS[cfg.method];
+  const equip = cfg.equip ?? EQUIP_PRESETS.completa;
+  const { days, warnings } = methodBase(cfg);
+  const targets = methodTargets(cfg);
+  const base = planVolume(days);
+  const acc = (e, m) => (e.role === 'c' || e.role === 'i') && EX[e.exId]?.primary === m;
+  const cap = M.own ? 2 : 5;
+  const weekUse = {};
+  for (const d of days) for (const e of d.exercises) weekUse[e.exId] = (weekUse[e.exId] ?? 0) + 1;
+  for (const m of MUSCLE_ORDER) {
+    const T = targets[m];
+    if (cfg.prio?.[m] === 'off' || T === 0) { if (base[m] > 0) for (const d of days) d.exercises = d.exercises.filter((e) => !acc(e, m)); continue; }
+    if (Math.abs(T - base[m]) < 1) continue;
+    const start = planVolume(days)[m];
+    let diff = Math.round(T - start);
+    for (let guard = 0; diff < 0 && guard < 60; guard++) {
+      const all = days.flatMap((d) => d.exercises.filter((e) => acc(e, m)).map((e) => [d, e]));
+      const [, big] = all.filter(([, e]) => e.sets > 2).sort((a, b) => b[1].sets - a[1].sets)[0] ?? [];
+      if (big) { big.sets--; diff++; continue; }
+      const last = all[all.length - 1];
+      if (!last || diff > -2) break;
+      last[0].exercises.splice(last[0].exercises.indexOf(last[1]), 1);
+      diff += last[1].sets;
+    }
+    for (let guard = 0; diff > 0 && guard < 60; guard++) {
+      const e = days.flatMap((d) => d.exercises.filter((x) => acc(x, m) && !x.superset)).filter((x) => x.sets < Math.min(cap, 4)).sort((a, b) => a.sets - b.sets)[0];
+      if (e) { e.sets++; diff--; continue; }
+      // novo exercício no dia mais leve que já treina o grupo (ou no mais leve da semana)
+      const load = (d) => d.exercises.reduce((a, x) => a + workingSets(x), 0);
+      const free = (d) => !d.exercises.some((x) => x.extra && EX[x.exId]?.primary === m);
+      const cand = days.filter(free).sort((a, b) => b.exercises.some((x) => EX[x.exId]?.primary === m) - a.exercises.some((x) => EX[x.exId]?.primary === m) || load(a) - load(b))[0];
+      if (!cand) break;
+      const id = pick([...RANK[m].i, ...RANK[m].c], equip, new Set(cand.exercises.map((x) => x.exId)), weekUse);
+      if (!id) break;
+      weekUse[id] = (weekUse[id] ?? 0) + 1;
+      const n = M.own ? 1 : Math.min(3, Math.max(2, diff));
+      cand.exercises.push({ ...accItem(id, cfg, GEN_META[id].type), ...(M.own ? { prog: 'hd', reps: '8-12', rpe: '10', warm: 1 } : {}), sets: n, extra: true });
+      diff -= n;
+    }
+  }
+  if (cfg.techOn && !M.own) for (const d of days) { const x = { items: d.exercises }; applyTechniques(x, cfg); }
+  const out = days.map((d) => ({ ...d, exercises: d.exercises.map(({ extra, ...e }) => e) }));
+  // bi-set que perdeu o par deixa de ser bi-set
+  for (const d of out) for (const e of d.exercises) if (e.superset && d.exercises.filter((x) => x.superset === e.superset).length < 2) { delete e.superset; e.rest = Math.max(75, e.rest); }
+  const volume = planVolume(out);
+  const minutes = out.map((d) => dayMinutes(d));
+  minutes.forEach((t, i) => { if (t > (cfg.minutes || 60) * 1.12) warnings.push(`Treino ${out[i].code} fica com ~${t} min (meta ${cfg.minutes} min).`); });
+  const rank = Object.keys(LEVELS);
+  if (rank.indexOf(cfg.level) < rank.indexOf(M.level)) warnings.push(`${M.label} é pensado para nível ${LEVELS[M.level].label.toLowerCase()}. Comece com cargas menores.`);
+  return { days: out, targets, volume, minutes, warnings, split: null };
+}
+
 function applyTechniques(d, cfg) {
   const T = new Set(cfg.techs ?? []);
   const items = d.items;
@@ -445,10 +573,12 @@ export function newItem(id, cfg) {
 // --- Texto e modelo de programa ------------------------------------------------------------
 
 export function itemSummary(e, ref) {
+  if (e.wk?.length > 1) return `Semana 1: ${e.wk[0].map(([n, r, p]) => `${n}×${r} @${String(p).replace('.', ',')}%`).join(' + ')} · muda toda semana`;
   if (e.prog === 'pct' && e.groups) return e.groups.map((g) => `${g.sets}×${g.reps} @${g.pct}%`).join(' + ');
   if (e.prog === 'haack') return `Top 1×${e.reps} @RPE da semana + ${e.sets - 1}×${e.backReps ?? e.reps} −${e.drop ?? 10}%`;
-  if (e.prog === 'w531') return '5/3/1 (TM 90%)';
-  if (e.prog === 'jugg') return `Juggernaut ondas de ${e.wave}`;
+  if (e.prog === 'w531') return `5/3/1${e.supp === 'bbb' ? ' + 5×10 leve' : e.supp === 'fsl' ? ' + 5×5 leve' : ''}`;
+  if (e.prog === 'hd') return `1×${e.reps} até a falha`;
+  if (e.prog === 'jugg') return e.wave === 'auto' ? 'Juggernaut: ondas de 10, 8, 5 e 3' : `Juggernaut ondas de ${e.wave}`;
   if (e.prog === 'topset') return `Top 1×${e.reps} + ${e.sets - 1} back-off${e.rpe ? ` @${rpeText(e.rpe, ref)}` : ''}`;
   return `${e.sets}×${e.reps}${e.rpe ? ` @${rpeText(e.rpe, ref)}` : ''}`;
 }
@@ -457,6 +587,7 @@ export function weekPlan(cfg) {
   const G = GOALS[cfg.goal];
   // treino montado para um mesociclo da periodização: as semanas seguem os microciclos
   if (cfg.micros?.length) return weekPlanFromMicros(cfg.micros, { main: G.main });
+  if (METHODS[cfg.method]?.weekPlan) return structuredClone(METHODS[cfg.method].weekPlan);
   const N = Math.max(2, cfg.weeks || 6);
   const L = cfg.deload ? N - 1 : N;
   const [lo, hi] = G.main ? [7.5, 9] : [7, 9.5];
@@ -478,9 +609,11 @@ export function weekPlan(cfg) {
 export function planRules(cfg) {
   const G = GOALS[cfg.goal];
   const R = [];
-  R.push(`Referência de intensidade: ${REFERENCES[cfg.ref]?.label}. ${REFERENCES[cfg.ref]?.hint}`);
-  if (G.main) R.push(`Levantamentos foco — ${(SCHEMES[cfg.mainProg] ?? PROGRESSIONS[cfg.mainProg])?.label}: ${(SCHEMES[cfg.mainProg] ?? PROGRESSIONS[cfg.mainProg])?.desc}`);
-  R.push(`Acessórios — ${PROGRESSIONS[cfg.accProg]?.label}: ${PROGRESSIONS[cfg.accProg]?.desc}`);
+  const M = METHODS[cfg.method];
+  if (M) R.push(...M.rules);
+  else R.push(`Referência de intensidade: ${REFERENCES[cfg.ref]?.label}. ${REFERENCES[cfg.ref]?.hint}`);
+  if (G.main && !M) R.push(`Levantamentos foco — ${(SCHEMES[cfg.mainProg] ?? PROGRESSIONS[cfg.mainProg])?.label}: ${(SCHEMES[cfg.mainProg] ?? PROGRESSIONS[cfg.mainProg])?.desc}`);
+  if (!M?.own) R.push(`Acessórios — ${PROGRESSIONS[cfg.accProg]?.label}: ${PROGRESSIONS[cfg.accProg]?.desc}`);
   if (cfg.warmup || cfg.feeder) R.push(`Séries: W = aquecimento (~50–70% da carga), AP = feeder/aproximação (~80–90%, poucas reps), T = top set, B = back-off. Só as de trabalho contam no volume.`);
   if (cfg.techOn) for (const t of cfg.techs ?? []) R.push(`${TECHNIQUES[t].label}: ${TECHNIQUES[t].desc}`);
   if (cfg.micros?.length) R.push(`Mesociclo ${cfg.mesoCode ?? ''} da periodização (${cfg.micros.length} semanas): ${cfg.micros.map((m) => MICROS[m]?.label ?? m).join(' → ')}. Choque = +1 série nos principais; estabilizador/regenerativo = deload; polimento = menos volume, mesma intensidade.`);
@@ -491,6 +624,7 @@ export function planRules(cfg) {
 export function planName(cfg) {
   const G = GOALS[cfg.goal];
   const sp = SPLITS[cfg.split];
+  if (METHODS[cfg.method]) return `${METHODS[cfg.method].label} ${cfg.days}x`;
   return `${G.label.split(' (')[0]} — ${sp?.label ?? ''} ${cfg.days}x`;
 }
 
@@ -499,12 +633,13 @@ export function toTemplate(cfg, days) {
   const G = GOALS[cfg.goal];
   const sched = Array(7).fill('off');
   days.forEach((d) => { if (d.weekday != null) sched[d.weekday] = d.code; });
+  const M = METHODS[cfg.method];
   const goalKey = cfg.goal === 'forca' ? 'forca' : cfg.goal === 'resistencia' ? 'resistencia' : 'hipertrofia';
   return {
-    version: 1, name: cfg.name || planName(cfg), author: 'Você', tagline: G.hint, cover: '#ff5a1f',
+    version: 1, name: cfg.name || planName(cfg), author: 'Você', tagline: M?.tag ?? G.hint, cover: '#ff5a1f',
     level: LEVELS[cfg.level]?.label, days: days.length, sessionMin: cfg.minutes, goals: [cfg.goal], equipment: '',
     schedule: sched,
-    desc: `Treino montado por você: ${G.label.toLowerCase()}, ${days.length} dias por semana (${days.map((d) => WEEKDAYS[d.weekday] ?? d.code).join(', ')}), ~${cfg.minutes} min.`,
+    desc: `${M ? `${M.desc} ` : ''}Treino montado por você: ${G.label.toLowerCase()}, ${days.length} dias por semana (${days.map((d) => WEEKDAYS[d.weekday] ?? d.code).join(', ')}), ~${cfg.minutes} min.`,
     rules: planRules(cfg),
     blocks: [{
       name: `Ciclo 1 — ${G.label.split(' (')[0]}`, goal: goalKey, weeks: cfg.weeks, progression: cfg.accProg,

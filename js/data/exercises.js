@@ -153,6 +153,15 @@ const RAW = [
   ['elevacao-lateral-maquina', 'Elevação lateral (máquina)', 'ombros', []],
   ['panturrilha-unilateral-halter', 'Panturrilha unilateral (halter)', 'panturrilha', []],
   ['flexora-nordica', 'Flexão nórdica', 'posterior', []],
+
+  // levantamento olímpico
+  ['arranco', 'Arranco (snatch)', 'posterior', ['trapezio', 'quadriceps', 'ombros']],
+  ['arremesso', 'Arremesso (clean & jerk)', 'quadriceps', ['posterior', 'trapezio', 'ombros']],
+  ['arranco-potencia', 'Arranco de potência (power snatch)', 'posterior', ['trapezio', 'ombros']],
+  ['puxada-arranco', 'Puxada de arranco (snatch pull)', 'posterior', ['trapezio', 'costas']],
+  ['puxada-arremesso', 'Puxada de arremesso (clean pull)', 'posterior', ['trapezio', 'costas']],
+  ['jerk', 'Jerk (saindo do cavalete)', 'ombros', ['triceps', 'quadriceps']],
+  ['agachamento-overhead', 'Agachamento overhead', 'quadriceps', ['ombros', 'gluteos']],
 ];
 
 const RAW_IDS = new Set(RAW.map((r) => r[0]));

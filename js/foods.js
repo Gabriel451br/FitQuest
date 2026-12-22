@@ -53,10 +53,17 @@ export function macrosFor(foodOrId, grams) {
   return { kcal: f.kcal * k, p: f.p * k, c: f.c * k, f: f.f * k, fiber: (f.fiber || 0) * k };
 }
 
+// Macros de um item do diário: alimento × gramas, ou os valores da adição rápida (inl).
+export function itemMacros(it) {
+  if (it.inl) return { kcal: it.inl.kcal || 0, p: it.inl.p || 0, c: it.inl.c || 0, f: it.inl.f || 0, fiber: it.inl.fiber || 0 };
+  return macrosFor(it.foodId, it.g);
+}
+export const itemName = (it) => it.inl?.name || getFood(it.foodId)?.name || 'Alimento removido';
+
 export function sumMacros(items) {
   const t = { kcal: 0, p: 0, c: 0, f: 0, fiber: 0 };
   for (const it of items) {
-    const m = macrosFor(it.foodId, it.g);
+    const m = itemMacros(it);
     t.kcal += m.kcal; t.p += m.p; t.c += m.c; t.f += m.f; t.fiber += m.fiber;
   }
   return t;

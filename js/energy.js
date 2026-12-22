@@ -6,7 +6,7 @@
 // móvel exponencial) e só reavaliamos a cada 14 dias (check-in). A estimativa nova é
 // misturada com a anterior conforme a qualidade dos dados (dias registrados e pesagens),
 // e a mudança por check-in é limitada para não dar saltos.
-import { macroTargets, bmr as bmrOf, tdee as tdeeOf, GOALS } from './calc.js';
+import { macroTargets, bmr as bmrOf, tdee as tdeeOf, GOALS, BMR_FORMULAS, bmrBy, recommendFormula, ROUTINES, trainingKcalDay } from './calc.js';
 import { addDays, diffDays } from './util.js';
 
 export const KCAL_PER_KG = 7700;
@@ -101,34 +101,77 @@ export function daysToCheckIn(nutrition, today) {
 }
 
 /**
- * Metas do dia a partir do gasto e do ritmo desejado (fração do peso por semana).
- * Proteína por kg (limitada pela massa magra quando há % de gordura), gordura por % das
- * kcal com piso de 0,6 g/kg, carboidrato no restante.
+ * Metas do dia a partir do gasto e do objetivo, que pode vir de dois jeitos:
+ *  - rate: fração do peso por semana (ex.: −0,005); ou
+ *  - kcalPct: % sobre o gasto (ex.: −0,15), como na planilha de planejamento dietético.
+ * Proteína em g/kg do peso (limitada pela massa magra em quem tem % de gordura alto) ou
+ * g/kg de massa magra; gordura em % das kcal ou g/kg, com piso de 0,6 g/kg; carboidrato
+ * é o que sobra.
  */
-export function nutritionTargets({ sex, kg, bf, goal, expenditure, rate, proteinPerKg, split = 'balanced' }) {
+export function nutritionTargets({ sex, kg, bf, goal, expenditure, rate, kcalPct, proteinPerKg, proteinBase: pBase = 'kg', fatPerKg, split = 'balanced' }) {
   const g = GOALS[goal] ?? GOALS.maintain;
-  const r = rate ?? DEFAULT_RATE[goal] ?? 0;
-  const delta = (r * kg * KCAL_PER_KG) / 7;
+  let r = rate ?? DEFAULT_RATE[goal] ?? 0;
+  let delta = (r * kg * KCAL_PER_KG) / 7;
+  if (kcalPct != null) {
+    delta = expenditure * kcalPct;
+    r = (delta * 7) / KCAL_PER_KG / kg;
+  }
   const floor = sex === 'F' ? 1200 : 1500;
   const kcal = Math.max(floor, round10(expenditure + delta));
-  let proteinBase = kg;
-  if (bf != null) proteinBase = Math.min(kg, (kg * (1 - bf / 100)) / (sex === 'F' ? 0.75 : 0.85));
-  const protein = Math.round(proteinBase * (proteinPerKg ?? g.proteinPerKg));
+  const lean = bf != null ? kg * (1 - bf / 100) : null;
+  let base = kg;
+  if (pBase === 'lean' && lean) base = lean;
+  else if (lean) base = Math.min(kg, lean / (sex === 'F' ? 0.75 : 0.85));
+  const protein = Math.round(base * (proteinPerKg ?? g.proteinPerKg));
   const fatPct = SPLITS[split]?.fatPct ?? 0.27;
-  const fat = Math.round(Math.max(0.6 * kg, (kcal * fatPct) / 9));
+  const fat = Math.round(fatPerKg ? Math.max(0.5, fatPerKg) * kg : Math.max(0.6 * kg, (kcal * fatPct) / 9));
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
   return {
     kcal, protein, fat, carbs,
     water: Math.round((kg * 35) / 50) * 50,
     fiber: Math.round((kcal / 1000) * 14),
+    fiberRange: [Math.round(kcal / 100), Math.round((kcal * 15) / 1000)],
     expenditure: Math.round(expenditure), rate: r, rateKgWeek: Math.round(r * kg * 100) / 100, deltaKcal: Math.round(delta),
+    floored: expenditure + delta < floor,
   };
 }
 
-// Gasto pela fórmula (ponto de partida antes de ter dados).
-export function formulaExpenditure({ sex, kg, height, ageYears, bf, activity }) {
-  const b = bmrOf({ sex, kg, height, ageYears, bf });
-  return { bmr: b, tdee: tdeeOf(b, activity) };
+/**
+ * Gasto pela fórmula (ponto de partida antes de ter dados). Com a rotina e os treinos
+ * detalhados: TMB × rotina + kcal dos treinos. Sem eles: TMB × fator de atividade geral.
+ */
+export function formulaExpenditure({ sex, kg, height, ageYears, bf, activity, formula, routine, training, trainDays }) {
+  const d = { sex, kg, height, ageYears, bf };
+  if (!routine) {
+    const b = (formula && bmrBy(formula, d)) || bmrOf(d);
+    return { bmr: b, tdee: tdeeOf(b, activity), formula: formula && bmrBy(formula, d) ? formula : bf != null ? 'katch' : 'mifflin', detailed: false };
+  }
+  const key = formula && bmrBy(formula, d) ? formula : recommendFormula({ sex, kg, height, bf, trainDays }).key;
+  const b = bmrBy(key, d);
+  if (!b) return { bmr: null, tdee: null };
+  const factor = ROUTINES[routine]?.factor ?? 1.4;
+  const train = trainingKcalDay(training, kg);
+  const total = Math.round(b * factor + train);
+  return { bmr: b, tdee: total, formula: key, detailed: true, routineKcal: Math.round(b * factor) - b, trainKcal: train, factor: Math.round((total / b) * 100) / 100 };
+}
+
+export const formulaLabel = (k) => BMR_FORMULAS[k]?.label ?? 'Mifflin-St Jeor';
+
+/**
+ * Dias de treino × descanso: move carboidrato para os dias de treino mantendo a média
+ * semanal. boost = diferença (fração das kcal) entre o dia de treino e o de descanso.
+ * dows: dias de treino (0 = domingo … 6 = sábado).
+ */
+export function cycleTargets(t, cycle, dow) {
+  const n = cycle?.dows?.length ?? 0;
+  if (!t || !cycle?.on || !cycle.boost || !n || n === 7) return t ? { ...t, dayType: null } : t;
+  const train = cycle.dows.includes(dow);
+  // descanso não pode ficar com menos de 50 g de carboidrato: o corte máximo é o que sobra
+  const maxCut = Math.max(0, (t.carbs - 50) * 4);
+  const cut = Math.min(maxCut, (t.kcal * cycle.boost * n) / 7);
+  const add = (cut * (7 - n)) / n;
+  const carbs = Math.round(t.carbs + (train ? add : -cut) / 4);
+  return { ...t, carbs, kcal: Math.round(t.kcal + (carbs - t.carbs) * 4), dayType: train ? 'treino' : 'descanso' };
 }
 
 export { macroTargets };

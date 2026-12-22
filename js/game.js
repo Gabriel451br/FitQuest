@@ -3,7 +3,7 @@
 // então não existe XP duplicado nem "farm" por desfazer/refazer.
 import { rankFor } from './ranks.js';
 import { sumMacros } from './foods.js';
-import { targets, finishedSessions, MEALS } from './selectors.js';
+import { targets, targetsFor, finishedSessions, MEALS } from './selectors.js';
 import { computePRs, sessionStats, weeklySets } from './training.js';
 import { cardioPRs, cardioSessions, cardioTotals } from './cardio.js';
 
@@ -81,7 +81,7 @@ function indexByDate(s) {
   return { sessions, weights, assessments, prs };
 }
 
-export function dayStatus(s, date, idx = indexByDate(s), t = targets(s)) {
+export function dayStatus(s, date, idx = indexByDate(s), t = targetsFor(s, date)) {
   const entry = s.diary[date] ?? { meals: {}, water: 0 };
   const items = MEALS.flatMap((m) => entry.meals?.[m.key] ?? []);
   const mealsLogged = MEALS.filter((m) => (entry.meals?.[m.key] ?? []).length).length;
@@ -207,7 +207,7 @@ export function computeGame(s, today = dateKey()) {
   const n = diffDays(today, start);
   for (let i = 0; i <= n; i++) {
     const date = addDays(start, i);
-    const d = dayStatus(s, date, idx, t);
+    const d = dayStatus(s, date, idx, targetsFor(s, date, t));
     streak = d.active ? streak + 1 : 0;
     bestStreak = Math.max(bestStreak, streak);
     d.streak = streak;

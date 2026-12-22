@@ -55,7 +55,7 @@ test('metas por refeição somam o dia e o treino puxa carboidrato', () => {
 
 test('dieta inteira: todas as refeições dentro da meta', () => {
   const d = newDiet({ count: 4, trainTime: 'tarde' });
-  const pick = { cafe: [488, 53, 182, 9006], almoco: [3, 561, 410, 260, 78], lanche2: [9003, 7, 182], jantar: [1, 377, 88, 260, 100] };
+  const pick = { cafe: [488, 53, 182, 9006], almoco: [3, 561, 410, 260, 78], lanche2: [9003, 7, 182, 9004], jantar: [1, 377, 88, 260, 100] };
   d.meals.forEach((m) => { m.items = pick[m.key].map((foodId) => ({ foodId })); });
   const solved = solveDiet(d, day);
   const tg = mealTargets(solved, day);

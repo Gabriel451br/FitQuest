@@ -152,7 +152,7 @@ export function ideasFor(mealKey, prefs = []) {
 // --- Trocas: grupos de alimentos equivalentes (mesma função na refeição) ------------------
 export const SWAP_GROUPS = [
   { label: 'Carnes, peixes e ovos', ids: [410, 398, 413, 377, 9018, 346, 351, 363, 370, 383, 432, 9009, 301, 308, 317, 277, 318, 284, 488, 584, 9015] },
-  { label: 'Proteínas do café e lanche', ids: [488, 9008, 9006, 9014, 469, 461, 449, 9010, 9003, 410, 277, 584] },
+  { label: 'Proteínas do café e lanche', ids: [488, 9008, 9006, 9014, 469, 461, 449, 9010, 9003, 9019, 410, 277, 584] },
   { label: 'Arroz, massas e tubérculos', ids: [3, 1, 5, 9013, 88, 91, 129, 102, 533, 62, 45] },
   { label: 'Feijões e leguminosas', ids: [561, 567, 577, 9012, 560] },
   { label: 'Pães e cereais', ids: [53, 52, 48, 9005, 533, 7, 9011, 13, 140, 88, 9007] },

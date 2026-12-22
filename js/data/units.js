@@ -131,7 +131,7 @@ const RULES = [
   [/^chocolate/, [U('quadradinho', 'quadradinhos', 5), U('barra pequena (25 g)', 'barras pequenas', 25)]],
   [/^pacoca|^pe-de-moleque/, [unid('unidade', 'unidades', 20)], true],
   // oleaginosas, sementes, suplementos
-  [/whey protein/, [U('scoop', 'scoops', 30)], true],
+  [/whey protein|^proteina vegetal em po/, [U('scoop', 'scoops', 30)], true],
   [/pasta de amendoim/, [colherSopa(15)]],
   [/^amendoim/, [colherSopa(15)]],
   [/^castanha-do-brasil/, [unid('castanha', 'castanhas', 4)], true],

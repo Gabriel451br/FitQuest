@@ -1,19 +1,22 @@
 // DIETA (estilo MacroFactor): diário alimentar, "Minha dieta" (nutricionista assistido),
 // gasto calórico adaptativo com check-in a cada 14 dias e banco de alimentos.
 import { html, useState, useMemo } from '../lib.js';
-import { update, getState, targets, dayEntry, MEALS } from '../store.js';
-import { searchFoods, getFood, macrosFor, sumMacros, categoryName } from '../foods.js';
+import { update, getState, targets, targetsFor, dayEntry, MEALS } from '../store.js';
+import { searchFoods, getFood, macrosFor, sumMacros, itemMacros, itemName, categoryName } from '../foods.js';
+import { foodHistory, defaultPortion, lastMeal, remaining, weekIntake } from '../foodlog.js';
+import { traitOf } from '../data/foodtraits.js';
+import { mealOptions, defaultGen, resolvePlan } from '../dietgen.js';
 import { TACO, TACO_CATEGORIES } from '../data/taco.js';
 import { kcalFromMacros } from '../calc.js';
-import { Icon, openModal, Sheet, Field, NumInput, Seg, Ring, MacroRow, toast, confirmDialog, Stat, Empty } from '../ui.js';
+import { Icon, openModal, Sheet, Field, NumInput, Seg, toast, confirmDialog, choiceDialog, Stat, Empty } from '../ui.js';
 import { openScanner } from './scanner.js';
 import { unitsFor, unitText } from '../data/units.js';
 import { MyDietTab } from './mydiet.js';
 import { EnergyTab, CheckInBanner } from './energy.js';
 import { go } from '../nav.js';
-import { addDays, fmtDate, weekdayShort, num, uid } from '../util.js';
+import { addDays, fmtDate, weekdayShort, weekDays, parseKey, num, uid } from '../util.js';
 
-const TABS = [['diario', 'Diário'], ['dieta', 'Minha dieta'], ['gasto', 'Gasto'], ['alimentos', 'Alimentos']];
+const TABS = [['diario', 'Diário'], ['dieta', 'Plano'], ['gasto', 'Metas'], ['alimentos', 'Alimentos']];
 
 export function DietView({ s, params = [], today }) {
   const tab = TABS.some(([k]) => k === params[0]) ? params[0] : 'diario';
@@ -31,17 +34,21 @@ export function DietView({ s, params = [], today }) {
   `;
 }
 
-const fmtMacros = (m) => `${num(m.kcal)} kcal · P ${num(m.p)} · C ${num(m.c)} · G ${num(m.f)}`;
+const fmtMacros = (m) => `${num(m.kcal)} kcal · P${num(m.p)} C${num(m.c)} G${num(m.f)}`;
 
 // --- Diário ------------------------------------------------------------------------
 
 function DiaryTab({ s, today }) {
   const [date, setDate] = useState(today);
-  const t = targets(s);
+  const [left, setLeft] = useState(false);
+  const base = targets(s);
+  const t = targetsFor(s, date, base);
   const entry = dayEntry(s, date);
   const all = MEALS.flatMap((m) => entry.meals[m.key] ?? []);
   const tot = sumMacros(all);
   const label = date === today ? 'Hoje' : date === addDays(today, -1) ? 'Ontem' : `${weekdayShort(date)} ${fmtDate(date)}`;
+  const wk = weekIntake(s, weekDays(date), (d) => targetsFor(s, d, base));
+  const rem = remaining(t, tot);
 
   const copyPrevDay = async () => {
     const prev = dayEntry(s, addDays(date, -1));
@@ -52,70 +59,156 @@ function DiaryTab({ s, today }) {
       d.meals = Object.fromEntries(Object.entries(prev.meals).map(([k, l]) => [k, l.map((it) => ({ ...it, id: uid() }))]));
     });
   };
+  const over = tot.kcal > t.kcal * 1.05;
 
   return html`
     <div class="stack">
       <${CheckInBanner} s=${s} today=${today} />
-      <div class="date-nav">
-        <button onClick=${() => setDate(addDays(date, -1))} aria-label="Dia anterior">‹</button>
-        <div class="lbl">${label}</div>
-        <button onClick=${() => setDate(addDays(date, 1))} disabled=${date >= today} aria-label="Próximo dia">›</button>
-      </div>
-
-      <div class="card">
-        <div class="row" style="gap:16px">
-          <${Ring} value=${Math.round(tot.kcal)} target=${t?.kcal} />
-          <div class="stack-sm grow">
-            <${MacroRow} label="Prot" color="p" value=${tot.p} target=${t?.protein} />
-            <${MacroRow} label="Carb" color="c" value=${tot.c} target=${t?.carbs} />
-            <${MacroRow} label="Gord" color="f" value=${tot.f} target=${t?.fat} />
-            <div class="row-sb tiny mono muted"><span>FIBRA ${num(tot.fiber)}/${num(t?.fiber)}g</span><button class="link-btn tiny" onClick=${() => go('dieta/gasto')}>RESTA ${num(Math.max(0, (t?.kcal ?? 0) - tot.kcal))} KCAL</button></div>
-          </div>
+      <div class="fl-top">
+        <div class="date-nav">
+          <button onClick=${() => setDate(addDays(date, -1))} aria-label="Dia anterior">‹</button>
+          <div class="lbl">${label}${t.dayType ? html`<small> · ${t.dayType}</small>` : ''}</div>
+          <button onClick=${() => setDate(addDays(date, 1))} disabled=${date >= today} aria-label="Próximo dia">›</button>
         </div>
+        <div class="fl-week">
+          ${weekDays(date).map((d) => {
+            const k = sumMacros(Object.values(s.diary[d]?.meals ?? {}).flat()).kcal;
+            const tk = targetsFor(s, d, base).kcal;
+            const r = k / tk;
+            return html`<button class=${`${d === date ? 'on' : ''} ${k && Math.abs(r - 1) <= 0.1 ? 'hit' : ''}`} disabled=${d > today} onClick=${() => setDate(d)} aria-label=${`${weekdayShort(d)} ${fmtDate(d)}: ${num(k)} kcal`}>
+              <span class="b"><i style=${`height:${Math.min(100, r * 100)}%`}></i></span><small>${weekdayShort(d)[0]}</small></button>`;
+          })}
+        </div>
+        <button class="fl-head" onClick=${() => setLeft(!left)} aria-label="Alternar entre consumido e restante">
+          <span class=${`fl-kcal ${over ? 'over' : ''}`}><b>${num(left ? Math.abs(rem.kcalLeft) : tot.kcal)}</b><small>${left ? (rem.kcalLeft >= 0 ? 'kcal restantes' : 'kcal acima') : `de ${num(t.kcal)} kcal`}</small></span>
+          <span class="fl-toggle">${left ? 'Restante' : 'Consumido'} ⇄</span>
+        </button>
+        <div class="fl-macros">
+          ${[['Proteína', 'p', tot.p, t.protein], ['Carbo', 'c', tot.c, t.carbs], ['Gordura', 'f', tot.f, t.fat]].map(([l, k, v, g]) => html`
+            <div class=${`fl-m ${k}`}><span>${l}</span><i><u style=${`width:${Math.min(100, (v / Math.max(1, g)) * 100)}%`}></u></i>
+            <b>${left ? num(Math.abs(g - v)) : num(v)}<small>${left ? (g - v >= 0 ? ' g faltam' : ' g acima') : ` / ${num(g)} g`}</small></b></div>`)}
+        </div>
+        <div class="fl-foot"><span>Fibra ${num(tot.fiber)} de ${num(t.fiber)} g</span>${wk && html`<span>Semana: ${num(wk.kcal)} kcal/dia (${wk.n} ${wk.n === 1 ? 'dia' : 'dias'})</span>`}</div>
       </div>
 
       ${MEALS.map((m) => html`<${MealCard} key=${m.key} s=${s} date=${date} meal=${m} items=${entry.meals[m.key] ?? []} />`)}
 
+      ${rem.kcal >= 150 && tot.kcal > 0 && html`
+        <button class="nd-fill" onClick=${() => openCloseDay(date, rem)}>
+          <span class="grow"><b>O que comer para fechar o dia?</b><span>Faltam ${num(rem.p)} g de proteína, ${num(rem.c)} g de carbo e ${num(rem.f)} g de gordura. Mostro refeições prontas para isso.</span></span>
+          <${Icon} name="chev" />
+        </button>`}
+
       <div class="row wrap">
         <button class="btn sm" onClick=${copyPrevDay}><${Icon} name="copy" />Copiar dia anterior</button>
-        ${s.myDiet?.meals?.some((m) => m.items.length) && html`<button class="btn sm" onClick=${() => applyPlan(s.myDiet, date)}><${Icon} name="check" />Registrar minha dieta</button>`}
+        ${s.myDiet?.meals?.some((m) => m.items.length) && html`<button class="btn sm" onClick=${() => applyPlan(planFor(s, date), date)}><${Icon} name="check" />Registrar meu plano</button>`}
       </div>
+      ${tot.kcal > 0 && html`
+        <label class="fl-partial"><input type="checkbox" checked=${!!s.diary[date]?.partial} onChange=${(e) => update((st) => { if (e.target.checked) st.diary[date].partial = true; else delete st.diary[date].partial; })} />
+        <span>Faltou registrar coisa neste dia <small>(fica fora do cálculo do seu gasto)</small></span></label>`}
     </div>
   `;
 }
 
+// Plano com as quantidades do dia (dia de treino × descanso, se a ciclagem estiver ligada).
+const planFor = (s, date) => (s.myDiet && s.nutrition?.cycle?.on && !s.manualTargets ? resolvePlan(s.myDiet, targetsFor(s, date)) : s.myDiet);
+
+// Refeições prontas para o que ainda falta no dia.
+function openCloseDay(date, rem) {
+  const key = rem.kcal > 480 ? 'jantar' : 'lanche2';
+  const target = { p: rem.p, c: rem.c, f: rem.f, kcal: rem.kcal };
+  const gen = { ...defaultGen(), ...(getState().myDiet?.gen ?? {}), seed: parseKey(date).getDate() };
+  const list = mealOptions(key, target, gen, { count: 6 });
+  openModal((close) => html`
+    <${Sheet} title="Fechar o dia" full onClose=${close}>
+      <p class="small muted">Faltam ${num(rem.kcal)} kcal · P ${rem.p} · C ${rem.c} · G ${rem.f}. Toque para registrar${key === 'jantar' ? ' no jantar' : ' no lanche da tarde'}.</p>
+      <div class="nd-ideas">
+        ${list.map((r) => html`<button class="nd-idea" onClick=${() => { addItems(date, key, r.items); toast(`${r.name} registrado`); close(); }}>
+          <span class="row-sb"><b>${r.name}</b><span class=${`nd-badge ${r.st.ok ? 'ok' : ''}`}>${num(r.st.totals.kcal)} kcal</span></span>
+          <span class="nd-idea-s">${r.items.map((i) => `${traitOf(i.foodId)?.name ?? getFood(i.foodId).name.split(',')[0]} ${num(i.g)} g`).join(' · ')}</span>
+        </button>`)}
+      </div>
+    <//>`);
+}
+
 function MealCard({ s, date, meal, items }) {
   const tot = sumMacros(items);
-  const planMeal = s.myDiet?.meals.find((m) => m.key === meal.key && m.items.length);
+  const planMeal = items.length ? null : planFor(s, date)?.meals.find((m) => m.key === meal.key && m.items.length);
+  const last = items.length ? null : lastMeal(s, meal.key, date);
+  const menu = async () => {
+    const v = await choiceDialog(meal.label, null, [
+      { value: 'save', label: 'Salvar como refeição' },
+      { value: 'plan', label: 'Copiar para outro dia' },
+      { value: 'clear', label: 'Limpar refeição', danger: true },
+    ]);
+    if (v === 'save') saveMealFromDiary(items, meal.label);
+    if (v === 'clear') update((st) => { st.diary[date].meals[meal.key] = []; });
+    if (v === 'plan') openCopyMeal(items, meal, date);
+  };
   return html`
     <div class="meal">
       <div class="meal-head">
         <h3>${meal.label}</h3>
-        ${items.length > 0 && html`<span class="mono tiny">${num(tot.kcal)} kcal · ${num(tot.p)}P</span>`}
-        ${items.length > 0 && html`<button class="btn xs" onClick=${() => saveMealFromDiary(items, meal.label)} aria-label="Salvar como refeição" title="Salvar como refeição"><${Icon} name="star" size="14" /></button>`}
-        <button class="btn xs dark" onClick=${() => openFoodSearch(date, meal.key)} aria-label=${`Adicionar em ${meal.label}`}><${Icon} name="plus" size="14" /></button>
+        ${items.length > 0 && html`<span class="fl-tot"><b>${num(tot.kcal)}</b> P ${num(tot.p)} C ${num(tot.c)} G ${num(tot.f)}</span>`}
+        ${items.length > 0 && html`<button class="tw-icon" onClick=${menu} aria-label=${`Opções de ${meal.label}`}><${Icon} name="dots" size="18" /></button>`}
+        <button class="btn xs dark" onClick=${() => openLogger(date, meal.key)} aria-label=${`Adicionar em ${meal.label}`}><${Icon} name="plus" size="14" /></button>
       </div>
       ${items.map((it) => {
         const f = getFood(it.foodId);
-        const m = macrosFor(f, it.g);
+        const m = itemMacros(it);
         return html`
           <div class="food-li" key=${it.id}>
-            <button class="grow" style="background:none;border:0;padding:0;text-align:left" onClick=${() => openPortion(f, { date, meal: meal.key, item: it })}>
-              <div class="t">${f?.name ?? 'Alimento removido'}</div>
-              <div class="s">${itemQty(f, it)} · ${fmtMacros(m)}</div>
+            <button class="grow" style="background:none;border:0;padding:0;text-align:left" onClick=${() => (it.inl ? openQuickAdd({ item: it, onSave: (inl) => update((st) => { st.diary[date].meals[meal.key].find((x) => x.id === it.id).inl = inl; }) }) : openPortion(f, { date, meal: meal.key, item: it }))}>
+              <div class="t">${itemName(it)}</div>
+              <div class="s">${it.inl ? 'adição rápida' : itemQty(f, it)} · ${fmtMacros(m)}</div>
             </button>
             <button class="x-btn" aria-label="Remover" onClick=${() => removeItem(date, meal.key, it.id)}>×</button>
           </div>
         `;
       })}
-      ${!items.length && planMeal && html`
-        <div class="food-li">
-          <span class="grow small muted">Minha dieta: ${planMeal.items.map((x) => getFood(x.foodId)?.name.split(',')[0]).join(', ')}</span>
-          <button class="btn xs" onClick=${() => addItems(date, meal.key, planMeal.items.filter((x) => x.g > 0))}>Usar</button>
-        </div>
-      `}
+      ${!items.length && (planMeal || last) && html`
+        <div class="fl-fast">
+          ${planMeal && html`<button onClick=${() => addItems(date, meal.key, planMeal.items.filter((x) => x.g > 0))}><b>Do plano</b><span>${planMeal.items.filter((x) => x.g > 0).map((x) => getFood(x.foodId)?.name.split(',')[0]).join(', ')}</span></button>`}
+          ${last && html`<button onClick=${() => addItems(date, meal.key, last.items)}><b>Repetir ${last.date === addDays(date, -1) ? 'ontem' : fmtDate(last.date)}</b><span>${num(last.totals.kcal)} kcal · ${last.items.map((x) => itemName(x).split(',')[0]).join(', ')}</span></button>`}
+        </div>`}
     </div>
   `;
+}
+
+function openCopyMeal(items, meal, from) {
+  openModal((close) => {
+    const days = [1, 2, 3, 4, 5, 6, 7].map((i) => addDays(from, i));
+    return html`<${Sheet} title=${`Copiar ${meal.label.toLowerCase()}`} onClose=${close}>
+      <p class="small muted">Para qual dia?</p>
+      <div class="chips">${[addDays(from, -1), ...days].map((d) => html`<button class="chip" onClick=${() => { addItems(d, meal.key, items); toast(`Copiado para ${fmtDate(d)}`); close(); }}>${weekdayShort(d)} ${fmtDate(d)}</button>`)}</div>
+    <//>`;
+  });
+}
+
+// Lançamento sem alimento: só os macros (rótulo, restaurante, estimativa).
+export function openQuickAdd({ item, onSave }) {
+  openModal((close) => html`<${QuickAdd} item=${item} onSave=${onSave} close=${close} />`);
+}
+function QuickAdd({ item, onSave, close }) {
+  const [v, setV] = useState(item?.inl ?? { name: '', kcal: null, p: null, c: null, f: null });
+  const set = (k) => (x) => setV((o) => ({ ...o, [k]: x }));
+  const auto = kcalFromMacros(v.p || 0, v.c || 0, v.f || 0);
+  const save = () => {
+    const kcal = v.kcal ?? auto;
+    if (!kcal) return toast('Informe calorias ou macros');
+    onSave({ name: v.name?.trim() || 'Adição rápida', kcal, p: v.p || 0, c: v.c || 0, f: v.f || 0 });
+    close();
+  };
+  return html`
+    <${Sheet} title="Adição rápida" onClose=${close} footer=${html`<button class="btn primary block" onClick=${save}>Salvar</button>`}>
+      <${Field} label="Nome (opcional)"><input class="input" value=${v.name} onInput=${(e) => set('name')(e.target.value)} placeholder="Ex.: Almoço no restaurante" /><//>
+      <div class="grid-3">
+        <${Field} label="Proteína"><${NumInput} value=${v.p} onInput=${set('p')} unit="g" /><//>
+        <${Field} label="Carbo"><${NumInput} value=${v.c} onInput=${set('c')} unit="g" /><//>
+        <${Field} label="Gordura"><${NumInput} value=${v.f} onInput=${set('f')} unit="g" /><//>
+      </div>
+      <${Field} label="Calorias" hint=${auto ? `Pelos macros: ${num(auto)} kcal. Deixe vazio para usar esse valor.` : 'Só as calorias já servem.'}><${NumInput} value=${v.kcal} onInput=${set('kcal')} unit="kcal" /><//>
+    <//>`;
 }
 
 // "2 ovos (100 g)" quando foi lançado em medida caseira; senão "100 g".
@@ -129,6 +222,7 @@ export function addItems(date, meal, items) {
     const d = (s.diary[date] ??= { meals: {}, water: 0 });
     const l = (d.meals[meal] ??= []);
     for (const it of items) {
+      if (it.inl) { l.push({ id: uid(), foodId: 'quick', g: 0, inl: { ...it.inl } }); continue; }
       l.push({ id: uid(), foodId: it.foodId, g: it.g, ...(it.u ? { u: it.u, q: it.q } : {}) });
       s.recentFoods = [it.foodId, ...s.recentFoods.filter((x) => x !== it.foodId)].slice(0, 30);
     }
@@ -150,18 +244,84 @@ async function applyPlan(plan, date) {
     const d = (st.diary[date] ??= { meals: {}, water: 0 });
     d.meals = Object.fromEntries(plan.meals.map((m) => [m.key, m.items.filter((it) => it.g > 0).map((it) => ({ id: uid(), foodId: it.foodId, g: it.g, ...(it.u ? { u: it.u, q: it.q } : {}) }))]));
   });
-  toast('Minha dieta registrada no diário');
+  toast('Plano registrado no diário');
 }
 
 // --- Busca de alimentos -----------------------------------------------------------------
 
-function openFoodSearch(date, meal) {
-  openModal((close) => html`<${FoodSearch}
-    close=${close}
-    onPick=${(f) => { close(); openPortion(f, { date, meal }); }}
-    onSavedMeal=${(sm) => { close(); addItems(date, meal, sm.items); toast(`${sm.name} adicionada`); }}
-    onScanned=${(f, g) => { close(); openPortion(f, { date, meal, defaultG: g }); }}
-  />`);
+// Prato: escolhe vários alimentos, cada um já com a porção de costume, e registra de uma vez.
+export function openLogger(date, meal) {
+  openModal((close) => html`<${Logger} date=${date} initialMeal=${meal} close=${close} />`);
+}
+
+function Logger({ date, initialMeal, close }) {
+  const s = getState();
+  const [meal, setMeal] = useState(initialMeal);
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState('freq');
+  const [plate, setPlate] = useState([]);
+  const [open, setOpen] = useState(false);
+  const hist = useMemo(() => foodHistory(s, meal, date), [meal]);
+  const last = useMemo(() => lastMeal(s, meal, date), [meal]);
+  const list = useMemo(() => {
+    if (q) return searchFoods(q, { limit: 60 }).map((f) => f.id);
+    const ids = hist.map((h) => h.foodId);
+    return ids.length ? ids : searchFoods('', { limit: 30 }).map((f) => f.id);
+  }, [q, hist]);
+  const saved = s.savedMeals ?? [];
+  const put = (it) => setPlate((p) => [...p, { ...it, k: uid() }]);
+  const toggle = (id) => (plate.some((x) => x.foodId === id) ? setPlate((p) => p.filter((x) => x.foodId !== id)) : put(defaultPortion(id, hist)));
+  const edit = (id) => {
+    const cur = plate.find((x) => x.foodId === id);
+    const base = cur ?? defaultPortion(id, hist);
+    openPortion(getFood(id), { item: base, isNew: !cur, onSave: (foodId, g, extra) => setPlate((p) => {
+      const it = { foodId, g, ...extra, k: cur?.k ?? uid() };
+      return cur ? p.map((x) => (x.k === cur.k ? it : x)) : [...p, it];
+    }) });
+  };
+  const tot = sumMacros(plate);
+  const day = targetsFor(s, date);
+  const eaten = sumMacros(Object.values(dayEntry(s, date).meals).flat());
+  const after = Math.round(day.kcal - eaten.kcal - tot.kcal);
+  const save = () => { addItems(date, meal, plate); toast(`${plate.length} ${plate.length > 1 ? 'itens registrados' : 'item registrado'}`); close(); };
+  const row = (id) => {
+    const f = getFood(id);
+    const inPlate = plate.find((x) => x.foodId === id);
+    const it = inPlate ?? defaultPortion(id, hist);
+    const m = itemMacros(it);
+    return html`
+      <div class=${`fl-row ${inPlate ? 'on' : ''}`} key=${id}>
+        <button class="grow" onClick=${() => edit(id)}>
+          <span class="t">${f.name}</span>
+          <span class="s">${itemQty(f, it)} · <b>${num(m.kcal)} kcal</b> · P ${num(m.p)} C ${num(m.c)} G ${num(m.f)}</span>
+        </button>
+        <button class="fl-add" aria-label=${inPlate ? `Tirar ${f.name}` : `Adicionar ${f.name}`} aria-pressed=${!!inPlate} onClick=${() => toggle(id)}><${Icon} name=${inPlate ? 'check' : 'plus'} /></button>
+      </div>`;
+  };
+  return html`
+    <${Sheet} title="Registrar" onClose=${async () => { if (!plate.length || (await confirmDialog('Sair sem registrar o prato?', { ok: 'Sair' }))) close(); }} full
+      sub=${html`
+        <div class="fl-search"><input class="input" type="search" enterkeyhint="search" placeholder="Buscar alimento" value=${q} onInput=${(e) => setQ(e.target.value)} />
+        <button class="btn dark" aria-label="Escanear código de barras" onClick=${() => scanFood((f, g) => put({ foodId: f.id, g }))}><${Icon} name="scan" /></button></div>
+        <div class="fl-meals">${MEALS.map((m) => html`<button class=${meal === m.key ? 'on' : ''} ref=${meal === m.key ? (el) => el?.scrollIntoView({ inline: 'center', block: 'nearest' }) : null} onClick=${() => setMeal(m.key)}>${m.label.replace('Café da manhã', 'Café').replace('Lanche da ', 'L. ')}</button>`)}</div>
+        ${!q && html`<${Seg} value=${tab} onChange=${setTab} options=${[['freq', 'De costume'], ['meals', `Refeições${saved.length ? ` (${saved.length})` : ''}`], ['quick', 'Rápida']]} />`}`}
+      footer=${plate.length > 0 && html`
+        <div class="fl-plate">
+          ${open && html`<div class="fl-plate-list">${plate.map((it) => html`<div key=${it.k}><button class="grow" onClick=${() => (it.inl ? null : edit(it.foodId))}>${itemName(it)} <small>${it.inl ? '' : itemQty(getFood(it.foodId), it)}</small></button><button class="x-btn" aria-label="Tirar" onClick=${() => setPlate((p) => p.filter((x) => x.k !== it.k))}>×</button></div>`)}</div>`}
+          <div class="row">
+            <button class="fl-plate-sum grow" onClick=${() => setOpen(!open)} aria-expanded=${open}><b>${plate.length} ${plate.length > 1 ? 'itens' : 'item'} · ${num(tot.kcal)} kcal</b><small>P ${num(tot.p)} C ${num(tot.c)} G ${num(tot.f)} · ${after >= 0 ? `sobram ${num(after)}` : `passa ${num(-after)}`} kcal</small></button>
+            <button class="btn primary" onClick=${save}>Registrar</button>
+          </div>
+        </div>`}>
+      ${q || tab === 'freq' ? html`
+        ${!q && last && html`<button class="fl-repeat" onClick=${() => last.items.forEach(put)}><span class="grow"><b>Repetir ${last.date === addDays(date, -1) ? 'ontem' : fmtDate(last.date)}</b><span>${last.items.map((x) => itemName(x).split(',')[0]).join(', ')}</span></span><em>${num(last.totals.kcal)} kcal</em></button>`}
+        <div class="fl-list">${list.map(row)}</div>
+        ${q && !list.length && html`<div class="stack-sm"><p class="small muted">Nada encontrado para “${q}”.</p><button class="btn" onClick=${() => openCustomFood(null, { prefill: { name: q }, onSaved: (rec) => put({ foodId: rec.id, g: rec.serving ?? 100 }) })}><${Icon} name="plus" />Cadastrar “${q}”</button></div>`}`
+      : tab === 'meals' ? html`
+        ${!saved.length && html`<${Empty} title="Nenhuma refeição salva" text="Em qualquer refeição do diário, toque em ⋯ e “Salvar como refeição”." />`}
+        <div class="fl-list">${saved.map((sm) => html`<div class="fl-row" key=${sm.id}><button class="grow" onClick=${() => sm.items.forEach(put)}><span class="t">${sm.name}</span><span class="s"><b>${num(sumMacros(sm.items).kcal)} kcal</b> · ${sm.items.map((i) => itemName(i).split(',')[0]).join(', ')}</span></button><button class="fl-add" aria-label=${`Adicionar ${sm.name}`} onClick=${() => sm.items.forEach(put)}><${Icon} name="plus" /></button></div>`)}</div>`
+      : html`<p class="small muted">Comeu fora ou só tem os macros? Lance o valor direto, sem procurar alimento.</p><button class="btn" onClick=${() => openQuickAdd({ onSave: (inl) => put({ foodId: 'quick', g: 0, inl }) })}><${Icon} name="plus" />Informar calorias e macros</button>`}
+    <//>`;
 }
 
 // Escaneia e devolve um alimento salvo (já existente ou recém-cadastrado) + porção sugerida.
@@ -267,7 +427,7 @@ function Portion({ food, ctx, close }) {
     close();
   };
   return html`
-    <${Sheet} title=${ctx.item ? 'Editar porção' : 'Porção'} onClose=${close} footer=${html`<button class="btn primary block" onClick=${save}>${ctx.item ? 'Salvar' : 'Adicionar'}</button>`}>
+    <${Sheet} title=${ctx.item && !ctx.isNew ? 'Editar porção' : 'Porção'} onClose=${close} footer=${html`<button class="btn primary block" onClick=${save}>${ctx.item && !ctx.isNew ? 'Salvar' : 'Adicionar'}</button>`}>
       <div>
         <h3>${food.name}</h3>
         <div class="tiny muted mono" style="margin-top:4px">${food.custom ? (food.recipe ? 'Refeição salva como alimento' : 'Alimento personalizado') : food.extra ? 'Valor médio de rótulo' : `TACO · ${categoryName(food.cat)}`}</div>
@@ -308,7 +468,7 @@ function Portion({ food, ctx, close }) {
 // --- Refeições salvas ------------------------------------------------------------------
 
 function saveMealFromDiary(items, label) {
-  openModal((close) => html`<${SavedMealEditor} initial=${{ name: label, items: items.map((x) => ({ foodId: x.foodId, g: x.g, ...(x.u ? { u: x.u, q: x.q } : {}) })) }} close=${close} />`);
+  openModal((close) => html`<${SavedMealEditor} initial=${{ name: label, items: items.filter((x) => !x.inl).map((x) => ({ foodId: x.foodId, g: x.g, ...(x.u ? { u: x.u, q: x.q } : {}) })) }} close=${close} />`);
 }
 
 function FoodsHub({ s }) {

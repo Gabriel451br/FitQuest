@@ -617,5 +617,6 @@ export const EXTRA_FOODS = [
   [9015, "Proteína texturizada de soja, hidratada (referência média)", 14, 110, 17.0, 10.0, 0.3, 4.5, 5],
   [9016, "Chia, semente (rótulo médio)", 15, 486, 17.0, 42.0, 31.0, 34.0, 16],
   [9017, "Bebida vegetal de aveia (rótulo médio)", 12, 45, 1.0, 7.0, 1.5, 0.8, 40],
+  [9019, "Proteína vegetal em pó, ervilha e arroz (rótulo médio)", 12, 380, 75.0, 7.0, 6.0, 4.0, 500],
   [9018, "Carne moída de patinho, refogada (referência média)", 6, 190, 29.0, 0.0, 8.0, 0.0, 60],
 ];

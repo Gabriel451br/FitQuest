@@ -1,9 +1,9 @@
 // Estado inicial, migração e seletores puros (sem DOM/Preact — testável no Node).
 import { age } from './calc.js';
-import { weightTrend, nutritionTargets, formulaExpenditure, expenditureFromData, checkInProposal, CHECKIN_DAYS } from './energy.js';
+import { cycleTargets, weightTrend, nutritionTargets, formulaExpenditure, expenditureFromData, checkInProposal, CHECKIN_DAYS } from './energy.js';
 import { sumMacros } from './foods.js';
 import { BASE_EXERCISES } from './data/exercises.js';
-import { dateKey, addDays } from './util.js';
+import { dateKey, addDays, parseKey } from './util.js';
 import { upgradePrograms } from './data/programs.js';
 
 export const MEALS = [
@@ -23,10 +23,10 @@ export function emptyState() {
     customFoods: [],
     savedMeals: [], // [{ id, name, items: [{ foodId, g }] }]
     recentFoods: [],
-    diary: {}, // { [date]: { meals: { [meal]: [{ id, foodId, g }] }, water: ml } }
+    diary: {}, // { [date]: { meals: { [meal]: [{ id, foodId, g, inl? }] }, water: ml, partial? } } — inl = adição rápida { name, kcal, p, c, f }
     dietPlan: null, // legado (plano pronto antigo); substituído por myDiet
     myDiet: null, // { meals: [{ key, label, share, items: [{ foodId, g, lock? }] }], trainTime }
-    nutrition: null, // { expenditure, rate, split, proteinPerKg, lastCheckIn, checkIns: [] }
+    nutrition: null, // { expenditure, rate | kcalPct, split | fatPerKg, proteinPerKg, proteinBase, formula, routine, training: [{ kind, days, min }], cycle: { on, boost, dows }, lastCheckIn, checkIns: [] }
     weights: [], // [{ date, kg }]
     assessments: [], // [{ id, date, kg, neck, waist, hip, bf, method, photos: [{ id, pose }] }]
     customExercises: [],
@@ -103,13 +103,13 @@ export function autoTargets(s) {
   if (!p) return null;
   const kg = trendWeight(s);
   const bf = currentBf(s);
-  const f = formulaExpenditure({ sex: p.sex, kg, height: p.height, ageYears: age(p.birthYear), bf, activity: p.activity });
-  if (!f.tdee) return null;
   const n = s.nutrition ?? {};
+  const f = formulaExpenditure({ sex: p.sex, kg, height: p.height, ageYears: age(p.birthYear), bf, activity: p.activity, formula: n.formula, routine: n.routine, training: n.training, trainDays: p.trainDays });
+  if (!f.tdee) return null;
   const expenditure = n.expenditure ?? f.tdee;
   return {
-    ...nutritionTargets({ sex: p.sex, kg, bf, goal: p.goal, expenditure, rate: n.rate, proteinPerKg: n.proteinPerKg, split: n.split }),
-    bmr: f.bmr, tdee: f.tdee, kg, adaptive: n.expenditure != null,
+    ...nutritionTargets({ sex: p.sex, kg, bf, goal: p.goal, expenditure, rate: n.rate, kcalPct: n.kcalPct, proteinPerKg: n.proteinPerKg, proteinBase: n.proteinBase, fatPerKg: n.fatPerKg, split: n.split }),
+    bmr: f.bmr, tdee: f.tdee, formula: f, kg, bf, adaptive: n.expenditure != null,
   };
 }
 
@@ -121,7 +121,8 @@ export function nutritionCheckIn(s, today = dateKey()) {
   const auto = autoTargets(s);
   if (!auto) return { ok: false };
   const prev = s.nutrition?.expenditure ?? auto.tdee;
-  const kOf = (d) => kcalOfDay(s, d);
+  // dia marcado como incompleto não entra na conta do gasto
+  const kOf = (d) => (s.diary?.[d]?.partial ? 0 : kcalOfDay(s, d));
   const run = (end) => expenditureFromData({ weights: s.weights, kcalOfDay: kOf, end, days: CHECKIN_DAYS });
   let end = addDays(today, -1);
   let data = run(end);
@@ -141,6 +142,11 @@ export function targets(s) {
   const auto = autoTargets(s);
   if (!s.manualTargets) return auto;
   return { ...auto, ...s.manualTargets, manual: true };
+}
+
+// Metas de um dia específico (dia de treino × descanso, quando a ciclagem está ligada).
+export function targetsFor(s, date = dateKey(), base = targets(s)) {
+  return cycleTargets(base, s.manualTargets ? null : s.nutrition?.cycle, parseKey(date).getDay());
 }
 
 export function dayEntry(s, date = dateKey()) {

@@ -98,6 +98,70 @@ export function bmr({ sex, kg, height, ageYears, bf }) {
   return round(10 * kg + 6.25 * height - 5 * ageYears + (sex === 'F' ? -161 : 5));
 }
 
+// Fórmulas de TMB com a indicação de cada uma (a mesma escolha que um nutricionista faz).
+// ffm = massa livre de gordura; as que usam ffm só valem com % de gordura avaliado.
+export const BMR_FORMULAS = {
+  mifflin: { label: 'Mifflin-St Jeor', who: 'Eutróficos e pessoas com sobrepeso ou obesidade', calc: ({ sex, kg, height, age: a }) => 10 * kg + 6.25 * height - 5 * a + (sex === 'F' ? -161 : 5) },
+  harris: { label: 'Harris-Benedict', who: 'Eutróficos', calc: ({ sex, kg, height, age: a }) => (sex === 'F' ? 655.1 + 9.563 * kg + 1.85 * height - 4.676 * a : 66.473 + 13.7516 * kg + 5.0033 * height - 6.755 * a) },
+  katch: { label: 'Katch-McArdle', who: 'Quem treina e tem % de gordura avaliado', ffm: true, calc: ({ ffm }) => 370 + 21.6 * ffm },
+  cunningham: { label: 'Cunningham', who: 'Atletas', ffm: true, calc: ({ ffm }) => 500 + 22 * ffm },
+  tinsleyFfm: { label: 'Tinsley (massa magra)', who: 'Atletas de musculação', ffm: true, calc: ({ ffm }) => 25.9 * ffm + 284 },
+  tinsleyKg: { label: 'Tinsley (peso)', who: 'Praticantes de musculação sem % de gordura', calc: ({ kg }) => 24.8 * kg + 10 },
+  media: { label: 'Média Tinsley + Cunningham', who: 'Musculação com % de gordura avaliado', ffm: true, calc: ({ ffm }) => (25.9 * ffm + 284 + 500 + 22 * ffm) / 2 },
+};
+
+export function bmrBy(key, { sex, kg, height, ageYears, bf }) {
+  const f = BMR_FORMULAS[key];
+  if (!f || !kg || !height || (f.ffm && bf == null)) return null;
+  return round(f.calc({ sex, kg, height, age: ageYears, ffm: bf != null ? kg * (1 - bf / 100) : null }));
+}
+
+// Qual fórmula combina com o perfil, e por quê.
+export function recommendFormula({ sex, kg, height, bf, trainDays = 3 }) {
+  const high = sex === 'F' ? 32 : 25;
+  if (bf != null && bf >= high) return { key: 'mifflin', why: `Com ${String(bf).replace('.', ',')}% de gordura, as fórmulas de atleta superestimam. Mifflin é a mais segura.` };
+  if (bf != null && trainDays >= 3) return { key: 'media', why: 'Você treina 3x ou mais e tem o % de gordura avaliado: a massa magra manda no gasto.' };
+  if (bf != null) return { key: 'katch', why: 'Com o % de gordura avaliado dá para calcular pela massa magra.' };
+  const b = bmi(kg, height) ?? 22;
+  if (trainDays >= 4 && b < 28) return { key: 'tinsleyKg', why: 'Você treina bastante, mas ainda não tem % de gordura. Faça uma avaliação para usar a massa magra.' };
+  return { key: 'mifflin', why: 'Sem % de gordura avaliado, Mifflin é a que menos erra na população geral.' };
+}
+
+// Rotina FORA do treino (o treino entra separado, em kcal).
+export const ROUTINES = {
+  sentado: { label: 'Sentado', hint: 'Escritório ou home office, até 5 mil passos', factor: 1.3 },
+  leve: { label: 'Leve', hint: 'Anda um pouco, 5 a 8 mil passos', factor: 1.4 },
+  ativo: { label: 'Em pé', hint: 'Em pé ou andando boa parte do dia, 8 a 12 mil passos', factor: 1.55 },
+  pesado: { label: 'Braçal', hint: 'Trabalho físico, mais de 12 mil passos', factor: 1.75 },
+};
+
+// Gasto do treino: MET líquido (já descontado o repouso) × kg × horas.
+export const TRAIN_KINDS = {
+  musculacao: { label: 'Musculação / força', met: 5 },
+  luta: { label: 'Luta (jiu, boxe, muay thai)', met: 8 },
+  cardio: { label: 'Cardio moderado', met: 6 },
+  corrida: { label: 'Corrida / HIIT', met: 9 },
+  esporte: { label: 'Esporte coletivo', met: 7 },
+};
+
+export function trainingKcalDay(list, kg) {
+  const wk = (list ?? []).reduce((a, t) => a + Math.max(0, (TRAIN_KINDS[t.kind]?.met ?? 5) - 1) * kg * ((Number(t.min) || 0) / 60) * (Number(t.days) || 0), 0);
+  return round(wk / 7);
+}
+
+// Proteína sugerida (g/kg de peso) pelo objetivo, % de gordura e idade.
+export function recommendProtein({ goal, bf, sex, ageYears = 30, trainDays = 3 }) {
+  const lean = bf != null && bf < (sex === 'F' ? 22 : 14);
+  let v = { cut: 2.2, recomp: 2.2, maintain: 1.8, bulk: 1.8 }[goal] ?? 1.8;
+  const why = [];
+  if (goal === 'cut' && lean) { v = 2.4; why.push('já magro e em déficit, o risco de perder músculo é maior'); }
+  else if (goal === 'cut' || goal === 'recomp') why.push('em déficit, mais proteína protege a massa magra e segura a fome');
+  else why.push('em manutenção ou superávit, 1,6 a 2,0 g/kg já cobre o crescimento');
+  if (ageYears >= 50) { v = Math.min(2.4, v + 0.2); why.push('depois dos 50 o músculo responde menos a cada dose'); }
+  if (trainDays < 2) v = Math.min(v, 1.6);
+  return { perKg: round(v, 1), why: why.join('; ') };
+}
+
 export function tdee(bmrValue, activity) {
   if (!bmrValue) return null;
   return round(bmrValue * (ACTIVITY[activity]?.factor ?? 1.375));

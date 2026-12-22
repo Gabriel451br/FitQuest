@@ -9,6 +9,7 @@
 import { getFood, sumMacros } from './foods.js';
 import { unitsFor } from './data/units.js';
 import { MEALS } from './selectors.js';
+import { traitOf } from './data/foodtraits.js';
 
 // Divisão das calorias por refeição conforme o número de refeições.
 export const LAYOUTS = {
@@ -50,7 +51,7 @@ export function mealTargets(diet, day) {
 // Papel do alimento pela origem das calorias.
 export function foodRole(food) {
   if (!food || !food.kcal) return 'free';
-  if (food.kcal < 45 && food.p < 5) return 'free';
+  if (food.kcal < 45 && food.p < 5 && food.cat !== 3) return 'free'; // folhas e legumes (fruta conta)
   const kp = (food.p * 4) / food.kcal;
   const kc = (food.c * 4) / food.kcal;
   const kf = (food.f * 9) / food.kcal;
@@ -61,12 +62,19 @@ export function foodRole(food) {
 }
 
 // Limites (g) e porção "natural" de cada alimento numa refeição.
-export function portionBounds(food, mealKey = 'almoco') {
+// scale > 1 em refeições muito calóricas (quem come 3.800 kcal em 3 refeições come pratos maiores).
+export function portionBounds(food, mealKey = 'almoco', scale = 1) {
   const role = foodRole(food);
   const big = isMainMeal(mealKey);
   const { units, preferred } = unitsFor(food);
   const u = preferred ? units[0] : null;
   if (role === 'free') return { min: 0, max: 400, base: u ? u.g : 100, free: true };
+  // alimentos conhecidos: porção que alguém de fato come (nada de 15 g de morango)
+  const t = traitOf(food.id);
+  if (t) {
+    const max = Math.round(Math.max(t.min, big ? t.maxM : t.maxL) * scale);
+    return { min: t.min, max, base: Math.min(max, Math.max(t.min, Math.round((t.min + max) / 2 / (u?.g ?? 5)) * (u?.g ?? 5))), unit: u };
+  }
   if (food.kcal >= 500) return { min: 0, max: food.kcal >= 800 ? 20 : 40, base: u ? u.g : 10 };
   // máximo ~700 kcal do alimento, entre 60 e 400 g; proteínas magras até 300 g
   let max = Math.min(400, Math.max(60, (700 / food.kcal) * 100));
@@ -119,7 +127,9 @@ export function solveMeal(items, target, mealKey = 'almoco') {
   const W = goal.map((g, k) => 1 / Math.max(g, FLOOR[k]) ** 2);
   const foods = items.map((it) => getFood(it.foodId));
   const rows = foods.map((fd) => (fd ? [fd.p / 100, fd.c / 100, fd.f / 100] : [0, 0, 0]));
-  const bounds = foods.map((fd) => (fd ? portionBounds(fd, mealKey) : { min: 0, max: 0, base: 0 }));
+  const kcalGoal = target.p * 4 + target.c * 4 + target.f * 9;
+  const appetite = Math.min(1.6, Math.max(1, kcalGoal / (isMainMeal(mealKey) ? 850 : 520)));
+  const bounds = foods.map((fd) => (fd ? portionBounds(fd, mealKey, appetite) : { min: 0, max: 0, base: 0 }));
   const lo = [];
   const hi = [];
   const base = [];
@@ -160,8 +170,8 @@ export function solveMeal(items, target, mealKey = 'almoco') {
   items.forEach((it, i) => {
     const u = bounds[i].unit;
     if (!u || lo[i] === hi[i]) return;
-    const n = Math.max(1, Math.round(x[i] / u.g));
-    lo[i] = hi[i] = x[i] = Math.min(n * u.g, Math.max(u.g, bounds[i].max));
+    const n = Math.max(1, Math.ceil(bounds[i].min / u.g), Math.min(Math.round(x[i] / u.g), Math.floor(Math.max(u.g, bounds[i].max) / u.g)));
+    lo[i] = hi[i] = x[i] = n * u.g;
     units = true;
   });
   if (units) lsSolve(rows, x, lo, hi, base, lam, goal, W);

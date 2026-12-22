@@ -747,7 +747,7 @@ function CardioProgress({ s, type, today }) {
         ${usesDist && html`<${Stat} v=${a.meters ? num(tot.km * 1000) : num(tot.km, 1)} unit=${distUnit(type)} l="Distância" />`}
         <${Stat} v=${num(tot.sec / 3600, 1)} unit="h" l="Tempo" />
       </div>
-      <p class="tiny muted">Recordes de ritmo contam a partir de ${a.meters ? `${(a.minPrKm ?? 1) * 1000} m` : `${a.minPrKm ?? 1} km`}. Cada PR vale +25 XP. Calorias estimadas por distância (corrida/caminhada) ou MET × peso × tempo.</p>
+      <p class="tiny muted">Recordes de ritmo contam a partir de ${a.meters ? `${(a.minPrKm ?? 1) * 1000} m` : `${a.minPrKm ?? 1} km`}. Calorias estimadas por distância (corrida/caminhada) ou MET × peso × tempo.</p>
     </div>
   `;
 }

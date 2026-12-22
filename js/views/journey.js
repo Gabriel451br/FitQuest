@@ -1,143 +1,171 @@
-// JORNADA: nível, histórico de XP, objetivos pessoais e conquistas.
-import { RankBadge, rankStyle } from './rank.js';
-import { rankLadder, RANK_STYLES } from '../ranks.js';
+// NÍVEL: densidade (materiais), requisitos do próximo nível, contratos e marcas.
 import { html, useState } from '../lib.js';
-import { update, getState, latestWeight, currentBf, allExercises, exerciseById } from '../store.js';
-import { xpForLevel, XP, DAILY_QUESTS, WEEKLY_QUESTS, TITLES } from '../game.js';
-import { bestE1rm } from '../training.js';
-import { Icon, openModal, Sheet, Field, NumInput, Seg, Bar, toast, confirmDialog, Stat, Empty } from '../ui.js';
-import { BarChart } from '../charts.js';
-import { addDays, weekStart, fmtDate, num, uid, parseKey, dateKey } from '../util.js';
+import { update, getState, exerciseById } from '../store.js';
+import { LEVELS, PILLARS, POINTS, CONTRACTS, startContract } from '../density.js';
+import { CoreBadge, Radar } from './core.js';
+import { Icon, openModal, Sheet, Seg, Bar, toast, confirmDialog } from '../ui.js';
+import { fmtDate, num, dateKey } from '../util.js';
+import { go } from '../nav.js';
+
+const FIX = { forca: ['Ver força no mapa', 'corpo'], forma: ['Ver evolução', 'corpo/evolucao'], medidas: ['Ver medidas', 'corpo'], nutricao: ['Abrir dieta', 'dieta'], constancia: ['Abrir treino', 'treino'] };
+const val = (r, v) => (r.key === 'pontos' ? num(v) : r.unit ? num(v) : num(v, 1));
 
 export function JourneyView({ s, game, today }) {
   const lv = game.level;
-  const unlocked = game.achievements.filter((a) => a.unlocked).length;
   return html`
     <div class="stack">
-      <div class="page-head"><h1>Jornada</h1></div>
+      <div class="page-head"><h1>Nível</h1><button class="btn sm" onClick=${openRules}>Como funciona</button></div>
 
-      <section class="card accent">
-        <div class="hero">
-          <div>
-            <div class="eyebrow">${lv.title}</div>
-            <div class="lvl-big">LV${String(lv.level).padStart(2, '0')}</div>
-            <div style="margin-top:8px"><${RankBadge} level=${lv.level} size="lg" /></div>
-          </div>
-          <div class="right">
-            <div class="mono" style="font-size:22px;font-weight:800">${num(game.totalXp)}</div>
-            <div class="eyebrow">XP total</div>
-          </div>
+      <section class="card dn-hero">
+        <${CoreBadge} level=${lv.level} size=${112} />
+        <div class="grow">
+          <small>Nível ${lv.level} de ${LEVELS.length}</small>
+          <h2>${lv.name}</h2>
+          <p>${lv.density} g/cm³</p>
         </div>
-        <div class="xp-bar" style="margin-top:14px"><i style=${`width:${Math.round(lv.pct * 100)}%`}></i><span>${num(lv.need - lv.into)} XP para o LV ${lv.level + 1}</span></div>
-        ${lv.rank?.nextLevel && html`<p class="small" style="margin-top:10px;font-weight:600">Próxima graduação: <b class="up">${lv.rank.nextName}</b> no LV ${lv.rank.nextLevel} (${num(xpForLevel(lv.rank.nextLevel) - game.totalXp)} XP)</p>`}
+        <div class="dn-prog"><div class="row-sb"><span>${lv.next ? `Rumo a ${lv.next.name}` : 'Densidade máxima'}</span><b>${Math.floor(lv.pct * 100)}%</b></div><${Bar} value=${lv.pct * 100} max=${100} cls="acc" /></div>
       </section>
-      <${RankLadder} s=${s} level=${lv.level} totalXp=${game.totalXp} />
 
-      <div class="grid-4">
-        <${Stat} v=${game.streak} unit="d" l="Sequência" />
-        <${Stat} v=${game.bestStreak} unit="d" l="Recorde" />
-        <${Stat} v=${game.facts.workouts} l="Treinos" />
-        <${Stat} v=${game.facts.prs} l="PRs" />
-      </div>
+      ${lv.next && html`
+        <section class="card">
+          <div class="card-title"><h3>Para virar ${lv.next.name}</h3><span class="small muted">${lv.reqs.length - lv.missing} de ${lv.reqs.length}</span></div>
+          <div class="dn-reqs">
+            ${lv.reqs.map((r) => html`
+              <div class=${`dn-req ${r.ok ? 'met' : ''}`} key=${r.key}>
+                <span class="dn-ck">${r.ok && html`<${Icon} name="check" size="13" />`}</span>
+                <div class="grow">
+                  <div class="row-sb"><b>${r.label}</b><span class="mono">${val(r, r.have)} / ${val(r, r.need)}${r.unit ? ' sem' : ''}</span></div>
+                  ${!r.ok && html`<${Bar} value=${r.have} max=${r.need} cls="sm acc" />
+                    <p>${r.hint}</p>
+                    ${FIX[r.key] && html`<button class="link-btn" onClick=${() => go(FIX[r.key][1])}>${FIX[r.key][0]}</button>`}`}
+                </div>
+              </div>`)}
+          </div>
+        </section>`}
 
-      <${XpHistory} game=${game} today=${today} />
-      <${Achievements} list=${game.achievements} unlocked=${unlocked} />
+      <section class="card">
+        <h3>Seu núcleo</h3>
+        <${Radar} pillars=${game.pillars} need=${lv.next?.req} />
+        <p class="small muted center">Notas de 0 a 5.${lv.next ? ` O tracejado é o mínimo para ${lv.next.name}.` : ''}</p>
+      </section>
 
-      <${XpRules} />
+      <${Contract} s=${s} game=${game} today=${today} />
+
+      <section class="stack-sm">
+        <div class="section-head"><h2>Materiais</h2></div>
+        <div class="dn-mats">${LEVELS.map((l) => html`
+          <div key=${l.level} class=${l.level === lv.level ? 'cur' : l.level > lv.level ? 'off' : ''}>
+            <${CoreBadge} level=${l.level} size=${46} /><b>${l.name}</b><small>${l.density}</small>
+          </div>`)}</div>
+      </section>
+
+      <${Marks} list=${game.achievements} />
+      <${Ledger} game=${game} />
     </div>
   `;
 }
 
-function XpHistory({ game, today }) {
-  const days = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
-  const bars = days.map((d) => ({ label: String(parseKey(d).getDate()), value: game.xpByDay[d] ?? 0, hi: d === today }));
-  // heatmap 18 semanas
-  const start = addDays(weekStart(today), -17 * 7);
-  const cells = Array.from({ length: 18 * 7 }, (_, i) => addDays(start, i));
-  const lvl = (x) => (x == null ? 'none' : x === 0 ? '' : x < 60 ? 'l1' : x < 140 ? 'l2' : x < 220 ? 'l3' : 'l4');
+// --- Contratos ----------------------------------------------------------------------------------
+
+function Contract({ s, game, today }) {
+  const c = s.contract;
+  const st = game.contract;
+  if (!c || !st) return html`
+    <section class="card dn-contract">
+      <h3>Contrato</h3>
+      <p class="small muted">Um desafio por vez, com prazo e resultado medido. Cumpriu, ganha pressão. Não cumpriu, não perde nada.</p>
+      <button class="btn dark" onClick=${openContracts}>Escolher contrato</button>
+    </section>`;
+  const C = CONTRACTS[c.key];
+  const claim = () => { update((x) => { (x.contractsDone ??= []).push({ key: c.key, label: C.label, date: dateKey(), pts: C.pts, pillar: C.pillar }); x.contract = null; }); toast(`Contrato cumprido: +${C.pts} de pressão`, 'xp'); };
+  const drop = async () => { if (st.over || (await confirmDialog('Encerrar este contrato? Você pode assinar outro em seguida.', { ok: 'Encerrar' }))) update((x) => { x.contract = null; }); };
   return html`
-    <section class="card stack-sm">
-      <div class="card-title" style="margin:0"><h3 class="up">XP — 14 dias</h3><span class="mono small">${num(days.reduce((a, d) => a + (game.xpByDay[d] ?? 0), 0))} XP</span></div>
-      <${BarChart} bars=${bars} unit=" XP" />
-      <div class="eyebrow" style="margin-top:6px">Constância — 18 semanas</div>
-      <div class="heat" aria-label="Mapa de atividade">
-        ${cells.map((d) => html`<i class=${d > today ? 'none' : lvl(game.xpByDay[d] ?? (d < today ? 0 : null))} title=${`${fmtDate(d)}: ${game.xpByDay[d] ?? 0} XP`}></i>`)}
-      </div>
-    </section>
-  `;
+    <section class="card dn-contract">
+      <div class="card-title"><h3>${C.label}</h3><span class="small muted">${st.met ? 'Cumprido' : st.left ? `${st.left} ${st.left === 1 ? 'dia' : 'dias'}` : 'No prazo final'}</span></div>
+      <${Bar} value=${st.pct * 100} max=${100} cls="acc" />
+      <p>${st.label}</p>
+      ${st.met ? html`<button class="btn primary" onClick=${claim}>Receber ${C.pts} de pressão</button>`
+        : st.over ? html`<p class="small muted">O prazo acabou. Fica o progresso; tente outro.</p><button class="btn" onClick=${drop}>Escolher outro</button>`
+          : html`<button class="link-btn" onClick=${drop}>Encerrar contrato</button>`}
+    </section>`;
 }
 
-function XpRules() {
+function openContracts() {
+  openModal((close) => html`<${ContractSheet} close=${close} />`);
+}
+function ContractSheet({ close }) {
+  const s = getState();
+  const [lift, setLift] = useState(null);
+  const sign = (key, l = null) => {
+    const c = startContract(s, key, dateKey(), l);
+    if (!c) { toast(key === 'forca' ? 'Registre esse levantamento nos últimos 90 dias primeiro' : 'Faça uma avaliação com essa medida primeiro'); return; }
+    update((x) => { x.contract = c; });
+    close();
+    toast('Contrato assinado');
+  };
   return html`
-    <details class="card">
-      <summary style="cursor:pointer;font-weight:700;text-transform:uppercase">Como ganhar XP</summary>
-      <dl class="kv" style="margin-top:12px">
-        ${DAILY_QUESTS.map((q) => html`<dt>${q.label}</dt><dd>+${q.xp}</dd>`)}
-        <dt>Dia perfeito</dt><dd>+${XP.perfect}</dd>
-        <dt>Recorde pessoal (PR)</dt><dd>+${XP.pr} cada</dd>
-        <dt>Avaliação física (+ fotos)</dt><dd>+${XP.assessment} (+${XP.photos})</dd>
-        <dt>Bônus de sequência</dt><dd>+${XP.streakPerDay}/dia (até +${XP.streakPerDay * XP.streakCap})</dd>
-        ${WEEKLY_QUESTS.map((q) => html`<dt>Semanal: ${q.label('N')}</dt><dd>+${q.xp}</dd>`)}
-        <dt>Objetivo concluído</dt><dd>+${XP.goal}</dd>
-      </dl>
-      <p class="tiny muted" style="margin-top:10px">O XP é recalculado a partir dos seus registros: editar ou apagar algo ajusta o total. Nada de farm.</p>
-    </details>
-  `;
+    <${Sheet} title="Escolher contrato" onClose=${close}>
+      <div class="dn-clist">
+        ${Object.entries(CONTRACTS).map(([k, C]) => html`
+          <div key=${k}>
+            <div class="row-sb"><b>${C.label}</b><span class="mono small">+${C.pts}</span></div>
+            <p>${C.desc} Prazo: ${C.weeks} semanas.</p>
+            ${C.pick && lift === k ? html`<div class="chips">${C.pick.map((id) => html`<button class="chip" onClick=${() => sign(k, id)}>${exerciseById(s, id).name}</button>`)}</div>`
+              : html`<button class="btn sm" onClick=${() => (C.pick ? setLift(k) : sign(k))}>Assinar</button>`}
+          </div>`)}
+      </div>
+    <//>`;
 }
 
-// Escada de graduações (faixas ou patentes), com a atual destacada.
-function RankLadder({ s, level, totalXp }) {
-  const [open, setOpen] = useState(false);
-  const style = rankStyle(s);
-  const ladder = rankLadder(style);
-  const curIdx = ladder.findIndex((r, i) => level >= r.from && (i === ladder.length - 1 || level < ladder[i + 1].from));
-  const shown = open ? ladder : ladder.slice(Math.max(0, curIdx - 1), curIdx + 3);
-  return html`
-    <section class="card stack-sm">
-      <div class="row-sb">
-        <h3 class="up">${style === 'militar' ? 'Patentes' : 'Faixas'}</h3>
-        <div class="seg" style="flex:none">
-          ${Object.entries(RANK_STYLES).map(([k, v]) => html`<button class=${style === k ? 'on' : ''} style="padding:6px 10px;font-size:12px" onClick=${() => update((st) => { st.settings.rankStyle = k; })}>${v.short}</button>`)}
-        </div>
-      </div>
-      <div class="list rank-ladder">
-        ${shown.map((r) => {
-          const i = ladder.indexOf(r);
-          const cur = i === curIdx;
-          return html`
-            <div class=${`li ${cur ? 'cur' : i > curIdx ? 'locked' : ''}`} key=${r.name}>
-              <${RankBadge} level=${cur ? level : r.from} style=${style} />
-              <span class="t grow">${r.name}</span>
-              <span class="mono tiny">${cur ? 'VOCÊ' : i > curIdx ? `LV ${r.from} · ${num(Math.max(0, xpForLevel(r.from) - totalXp))} XP` : `LV ${r.from} ✓`}</span>
-            </div>`;
-        })}
-      </div>
-      <button class="link-btn small" onClick=${() => setOpen(!open)}>${open ? 'Mostrar menos' : 'Ver todas as graduações'}</button>
-      ${style === 'faixa' && html`<p class="tiny muted">Cada faixa tem 4 graus (1 a cada 2 níveis); a preta tem até 6 graus (1 a cada 3 níveis).</p>`}
-    </section>
-  `;
-}
+// --- Marcas e extrato --------------------------------------------------------------------------
 
-// Conquistas: desbloqueadas + as 3 próximas; o resto fica recolhido.
-function Achievements({ list, unlocked }) {
+const GROUP = { ...Object.fromEntries(Object.entries(PILLARS).map(([k, p]) => [k, p.label])), cardio: 'Cardio', contratos: 'Contratos' };
+function Marks({ list }) {
   const [all, setAll] = useState(false);
   const on = list.filter((a) => a.unlocked);
   const off = list.filter((a) => !a.unlocked);
-  const shown = all ? [...on, ...off] : [...on, ...off.slice(0, 3)];
+  const shown = all ? list : [...on, ...off.slice(0, Math.max(2, 4 - (on.length % 2)))];
   return html`
     <section class="stack-sm">
-      <div class="section-head"><h2>Conquistas</h2><span class="tag fill">${unlocked}/${list.length}</span></div>
-      <div class="badges">
-        ${shown.map((a) => html`
-          <div class=${`badge ${a.unlocked ? 'on' : ''}`} key=${a.id} title=${a.desc}>
-            <div class="ic">${a.icon}</div>
-            <b>${a.name}</b>
-            <small>${a.desc}</small>
-            <span class="mono tiny" style="margin-top:auto">+${a.xp} XP</span>
-          </div>
-        `)}
+      <div class="section-head"><h2>Marcas</h2><span class="small muted">${on.length} de ${list.length}</span></div>
+      <div class="dn-marks">
+        ${shown.map((a) => html`<div class=${a.unlocked ? 'on' : ''} key=${a.id}><i>${a.icon}</i><div><b>${a.name}</b><small>${a.desc}</small><em>${GROUP[a.pillar]}</em></div></div>`)}
       </div>
-      ${off.length > 3 && html`<button class="more-btn" onClick=${() => setAll(!all)}>${all ? 'Mostrar menos' : `Ver todas as conquistas (+${off.length - 3})`}</button>`}
-    </section>
-  `;
+      <button class="more-btn" onClick=${() => setAll(!all)}>${all ? 'Mostrar menos' : 'Ver todas as marcas'}</button>
+    </section>`;
+}
+
+function Ledger({ game }) {
+  const [n, setN] = useState(6);
+  const ev = game.events;
+  return html`
+    <section class="card">
+      <div class="card-title"><h3>Pressão</h3><b class="mono">${num(game.totalXp)}</b></div>
+      ${ev.length ? html`<div class="ev-rows static">${ev.slice(0, n).map((e, i) => html`<div key=${i}><span class="grow">${e.label}</span><small>${fmtDate(e.date)}</small><b>+${e.pts}</b></div>`)}</div>` : html`<p class="small muted">Conclua um treino para começar.</p>`}
+      ${ev.length > n && html`<button class="link-btn" onClick=${() => setN(n + 20)}>Ver mais</button>`}
+    </section>`;
+}
+
+function openRules() {
+  openModal((close) => html`
+    <${Sheet} title="Como funciona" onClose=${close}>
+      <div class="dn-rules">
+        <p>Cada nível é um material mais denso. Para subir, você precisa de <b>pressão</b> e de todos os <b>requisitos</b>. Treinar muito sem ficar mais forte não basta, e ser forte sem constância também não.</p>
+        <h4>Requisitos</h4>
+        <dl>${Object.values(PILLARS).map((p) => html`<dt>${p.label}</dt><dd>${p.desc}</dd>`)}</dl>
+        <h4>O que gera pressão</h4>
+        <div class="ev-rows static">
+          ${[['Treino concluído (1 por dia)', POINTS.train], ['Semana de treino completa', POINTS.trainWeek], ['Semana de dieta na meta', POINTS.dietWeek], [`Recorde pessoal (até ${POINTS.prWeekCap} por semana)`, POINTS.pr], ['Avaliação física (1 a cada 3 semanas)', POINTS.assessment], ['Meta com número batida', POINTS.goal], ['Cada grau num levantamento', POINTS.gradeLift], ['Cada grau num grupo muscular', POINTS.gradeMeasure], ['Contrato cumprido', '350 a 500']].map(([l, p]) => html`<div><span class="grow">${l}</span><b>${typeof p === 'number' ? `+${p}` : p}</b></div>`)}
+        </div>
+        <p class="small muted">O nível alcançado não cai. A força usa sua melhor marca registrada em treino, com o peso corporal daquele dia; 1RM digitado à mão não conta.</p>
+      </div>
+    <//>`);
+}
+
+export function openLevelUp(level) {
+  const L = LEVELS[level - 1];
+  openModal((close) => html`
+    <${Sheet} title="Novo nível" onClose=${close} footer=${html`<button class="btn primary block" onClick=${() => { close(); go('jornada'); }}>Ver meu nível</button>`}>
+      <div class="dn-up"><${CoreBadge} level=${level} size=${168} /><h2>${L.name}</h2><p>Nível ${level}. ${L.density} g/cm³.</p></div>
+    <//>`);
 }

@@ -1,6 +1,5 @@
 // SOCIAL: feed de treinos dos amigos, ranking, amigos e duelos (comparação).
-import { RankBadge, rankStyle } from './rank.js';
-import { rankFor } from '../ranks.js';
+import { LevelTag } from './core.js';
 import { html, useState, useEffect, useMemo } from '../lib.js';
 import { update, getState, exerciseById } from '../store.js';
 import { cloudEnabled, useAuth, currentUserId, currentUsername } from '../cloud.js';
@@ -14,8 +13,8 @@ import { Icon, openModal, Sheet, Seg, toast, confirmDialog, Empty, Stat } from '
 import { num, fmtDate, dateKey, weekStart, diffDays } from '../util.js';
 
 const METRICS = [
-  ['xp', 'Graduação', (p) => p.xp, ' XP'],
-  ['week_xp', 'XP semana', (p) => (isThisWeek(p) ? p.week_xp : 0), '', true],
+  ['xp', 'Pressão', (p) => p.xp, ' pts'],
+  ['week_xp', 'Na semana', (p) => (isThisWeek(p) ? p.week_xp : 0), '', true],
   ['week_workouts', 'Treinos sem.', (p) => (isThisWeek(p) ? p.week_workouts : 0), '', true],
   ['week_volume', 'Volume sem.', (p) => (isThisWeek(p) ? p.week_volume : 0), ' kg', true],
   ['week_km', 'Km semana', (p) => (isThisWeek(p) ? Number(p.week_km) : 0), ' km', true],
@@ -263,7 +262,7 @@ function RankingTab() {
                 <${Avatar} name=${p.username} level=${p.level} size=${34} />
                 <div class="grow" style="min-width:0">
                   <div class="t">${p.display_name || p.username}${p.user_id === me ? ' (você)' : ''}</div>
-                  <div class="s mono row" style="gap:6px">@${p.username} · <${RankBadge} level=${p.level} size="sm" /> ${rankFor(p.level, rankStyle()).short}</div>
+                  <div class="s mono row" style="gap:6px">@${p.username} · <${LevelTag} p=${p} /></div>
                 </div>
               </button>
               <b class="mono">${num(v, metric.includes('km') ? 1 : 0)}${m[3]}</b>
@@ -347,7 +346,7 @@ function FriendsTab() {
           ${friends.map((f) => html`
             <button class="li btnlike" key=${f.other_id} onClick=${() => openProfile(f.other_id)}>
               <${Avatar} name=${f.username} level=${f.level} size=${34} />
-              <div class="grow"><div class="t">${f.display_name || f.username}</div><div class="s mono row" style="gap:6px">@${f.username} · <${RankBadge} level=${f.level} size="sm" /> ${rankFor(f.level, rankStyle()).short}</div></div>
+              <div class="grow"><div class="t">${f.display_name || f.username}</div><div class="s mono row" style="gap:6px">@${f.username} · <${LevelTag} p=${f} /></div></div>
               <span class="tag">Duelo ⚔</span>
             </button>
           `)}
@@ -378,11 +377,11 @@ export function openProfile(userId) {
 }
 
 const DUEL = [
-  ['week_xp', 'XP na semana', true],
+  ['week_xp', 'Pressão na semana', true],
   ['week_workouts', 'Treinos na semana', true],
   ['week_volume', 'Volume na semana (kg)', true],
   ['week_km', 'Km na semana', true],
-  ['xp', 'XP total'],
+  ['xp', 'Pressão total'],
   ['streak', 'Sequência atual'],
   ['prs', 'Recordes (PRs)'],
   ['volume_kg', 'Volume total (kg)'],
@@ -423,11 +422,11 @@ function ProfileSheet({ userId, close }) {
           <${Avatar} name=${p.username} level=${p.level} size=${56} />
           <div class="grow">
             <h2 style="font-size:20px">${title}</h2>
-            <div class="mono small muted row" style="gap:6px">@${p.username} · LV ${p.level} · <${RankBadge} level=${p.level} size="sm" /> ${rankFor(p.level, rankStyle()).full}</div>
+            <div class="mono small muted row" style="gap:6px">@${p.username} · <${LevelTag} p=${p} /></div>
           </div>
         </div>
         <div class="grid-4">
-          <${Stat} v=${num(p.xp)} l="XP" />
+          <${Stat} v=${num(p.xp)} l="Pressão" />
           <${Stat} v=${p.streak} unit="d" l="Sequência" />
           <${Stat} v=${p.workouts} l="Treinos" />
           <${Stat} v=${p.prs} l="PRs" />

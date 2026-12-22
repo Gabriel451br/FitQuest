@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bfNavy, bfRfm, macroTargets, e1rm, loadForPct, bmr } from '../js/calc.js';
 import { sumMacros, searchFoods } from '../js/foods.js';
-import { computeGame, levelInfo, xpForLevel } from '../js/game.js';
+import { computeGame } from '../js/game.js';
 import { computePRs, weeklySets, suggestNext } from '../js/training.js';
 import { emptyState } from '../js/selectors.js';
 import { dateKey, addDays, weekStart } from '../js/util.js';
@@ -69,16 +69,11 @@ test('dupla progressão sugere subir carga ao bater o topo', () => {
   assert.equal(suggestNext({ topKg: 60, sets: [{ kg: 60, reps: 10 }] }, '8-12').kg, 60);
 });
 
-test('XP derivado: treino conta e é estável', () => {
+test('pontos derivados: treino conta e é estável', () => {
   const { s, today } = sessionState();
   const g = computeGame(s, today);
-  assert.ok(g.totalXp >= 200 + 25);
+  assert.ok(g.totalXp >= 40);
   assert.equal(computeGame(structuredClone(s), today).totalXp, g.totalXp);
   assert.equal(g.streak, 2);
 });
 
-test('curva de níveis', () => {
-  assert.equal(xpForLevel(1), 0);
-  assert.equal(levelInfo(0).level, 1);
-  assert.equal(levelInfo(xpForLevel(5)).level, 5);
-});

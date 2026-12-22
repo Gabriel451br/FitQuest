@@ -1,72 +1,14 @@
-// Gamificação derivada dos dados: XP, nível, sequência, missões e conquistas.
-// Nada é acumulado em separado — editar/apagar um registro recalcula tudo,
-// então não existe XP duplicado nem "farm" por desfazer/refazer.
-import { rankFor } from './ranks.js';
+// Pontos ("pressão"), nível, semanas e marcas, sempre derivados dos registros: editar ou apagar
+// algo recalcula tudo. Só pontua o que é resultado ou semana cumprida, nunca tarefa avulsa.
+import { POINTS, pillarReport, densityLevel, gradePoints, contractStatus } from './density.js';
+import { strengthReport, measureReport, assessmentsAsc, compareAssessments } from './physique.js';
 import { sumMacros } from './foods.js';
 import { targets, targetsFor, finishedSessions, MEALS } from './selectors.js';
-import { computePRs, sessionStats, weeklySets } from './training.js';
+import { computePRs, sessionStats } from './training.js';
 import { cardioPRs, cardioSessions, cardioTotals } from './cardio.js';
 
 export const allPRs = (s) => [...computePRs(s), ...cardioPRs(s)];
 import { dateKey, addDays, weekStart, diffDays } from './util.js';
-
-export const XP = {
-  meals: 30,
-  protein: 30,
-  kcal: 40,
-  water: 20,
-  train: 100,
-  weigh: 10,
-  perfect: 50,
-  pr: 25,
-  assessment: 80,
-  photos: 20,
-  streakPerDay: 3,
-  streakCap: 10,
-  goal: 300,
-};
-
-export const DAILY_QUESTS = [
-  { key: 'meals', label: 'Registrar 3+ refeições', xp: XP.meals },
-  { key: 'protein', label: 'Bater a proteína (≥90%)', xp: XP.protein },
-  { key: 'kcal', label: 'Calorias na meta (±10%)', xp: XP.kcal },
-  { key: 'water', label: 'Meta de água', xp: XP.water },
-  { key: 'train', label: 'Concluir um treino', xp: XP.train },
-  { key: 'weigh', label: 'Registrar o peso', xp: XP.weigh },
-];
-
-export const WEEKLY_QUESTS = [
-  { key: 'trainDays', label: (n) => `Treinar ${n}x na semana`, xp: 150 },
-  { key: 'protein5', label: () => 'Proteína batida em 5 dias', xp: 150 },
-  { key: 'diary6', label: () => 'Diário alimentar em 6 dias', xp: 100 },
-  { key: 'volume', label: () => '10+ séries: peito, costas, ombros, quadríceps e posterior', xp: 200 },
-];
-
-const BIG_GROUPS = ['peito', 'costas', 'ombros', 'quadriceps', 'posterior'];
-
-export const TITLES = [
-  [1, 'Novato'], [3, 'Iniciante'], [6, 'Aprendiz'], [10, 'Dedicado'], [15, 'Guerreiro'],
-  [20, 'Atleta'], [30, 'Elite'], [40, 'Mestre'], [50, 'Lenda'],
-];
-
-export function xpForLevel(level) {
-  return Math.round(150 * (level - 1) ** 1.6);
-}
-
-// Título do nível = graduação (faixa/patente) no estilo escolhido.
-function withRank(lv, style) {
-  const rank = rankFor(lv.level, style);
-  return { ...lv, rank, title: rank.full };
-}
-
-export function levelInfo(totalXp) {
-  let level = 1;
-  while (xpForLevel(level + 1) <= totalXp) level++;
-  const cur = xpForLevel(level);
-  const next = xpForLevel(level + 1);
-  const title = [...TITLES].reverse().find(([l]) => level >= l)[1];
-  return { level, title, cur, next, into: totalXp - cur, need: next - cur, pct: (totalXp - cur) / (next - cur) };
-}
 
 // --- Por dia ----------------------------------------------------------------------
 
@@ -102,82 +44,62 @@ export function dayStatus(s, date, idx = indexByDate(s), t = targetsFor(s, date)
   return { date, q, tot, mealsLogged, active, perfect, prs, assessments, sessions, water: entry.water || 0 };
 }
 
-function dayXp(d, streak) {
-  let xp = 0;
-  for (const qq of DAILY_QUESTS) if (d.q[qq.key]) xp += qq.xp;
-  if (d.perfect) xp += XP.perfect;
-  xp += d.prs.length * XP.pr;
-  for (const a of d.assessments) {
-    xp += XP.assessment;
-    if (a.photos?.length) xp += XP.photos;
-  }
-  if (d.active) xp += Math.min(streak, XP.streakCap) * XP.streakPerDay;
-  return xp;
-}
-
 // --- Por semana -------------------------------------------------------------------
 
-export function weekStatus(s, anyDay, days) {
+export function weekStatus(s, anyDay, days, today = '9999') {
   const ws = weekStart(anyDay);
   const list = Array.from({ length: 7 }, (_, i) => days[addDays(ws, i)]).filter(Boolean);
   const trainTarget = s.profile?.trainDays ?? 3;
-  const trainCount = new Set(list.filter((d) => d.q.train).map((d) => d.date)).size;
-  const proteinDays = list.filter((d) => d.q.protein).length;
-  const diaryDays = list.filter((d) => d.mealsLogged > 0).length;
-  const sets = weeklySets(s, ws);
-  const volumeOk = BIG_GROUPS.filter((g) => sets[g] >= 10).length;
+  const trained = list.filter((d) => d.q.train).map((d) => d.date);
+  const past = addDays(ws, 6) < today;
+  // dieta: 5+ dias registrados, média de calorias a até 8% da meta e proteína acima de 90%
+  const log = list.filter((d) => d.tot.kcal >= 800 && d.t?.kcal);
+  const avg = (f) => (log.length ? log.reduce((a, d) => a + f(d), 0) / log.length : 0);
+  const kcalDiff = log.length ? avg((d) => d.tot.kcal) / avg((d) => d.t.kcal) - 1 : null;
+  const protein = log.length ? avg((d) => d.tot.p) / avg((d) => d.t.protein || 1) : 0;
+  const dietOn = log.length >= 5 && Math.abs(kcalDiff) <= 0.08 && protein >= 0.9;
   return {
-    weekStart: ws,
-    trainTarget,
-    progress: {
-      trainDays: [trainCount, trainTarget],
-      protein5: [proteinDays, 5],
-      diary6: [diaryDays, 6],
-      volume: [volumeOk, BIG_GROUPS.length],
-    },
-    done: {
-      trainDays: trainCount >= trainTarget,
-      protein5: proteinDays >= 5,
-      diary6: diaryDays >= 6,
-      volume: volumeOk === BIG_GROUPS.length,
-    },
+    weekStart: ws, past, trainTarget, trainCount: trained.length, trainOk: trained.length >= trainTarget,
+    closedAt: trained.length >= trainTarget ? trained[trainTarget - 1] : null,
+    logged: log.length, kcalDiff, protein, dietOn, dietOk: past && dietOn,
   };
 }
 
-// --- Conquistas ---------------------------------------------------------------------
+// --- Marcas ---------------------------------------------------------------------------
+// Resultados que ficam registrados para sempre no perfil. pillar agrupa na tela.
 
+const x1 = (x, k, n) => (x.ratio[k] ?? 0) >= n;
 export const ACHIEVEMENTS = [
-  { id: 'w1', icon: '01', name: 'Primeiro treino', desc: 'Conclua 1 treino', xp: 50, test: (x) => x.workouts >= 1 },
-  { id: 'w10', icon: '10', name: 'Rotina', desc: '10 treinos', xp: 100, test: (x) => x.workouts >= 10 },
-  { id: 'w50', icon: '50', name: 'Rato de academia', desc: '50 treinos', xp: 300, test: (x) => x.workouts >= 50 },
-  { id: 'w100', icon: 'C', name: 'Centurião', desc: '100 treinos', xp: 600, test: (x) => x.workouts >= 100 },
-  { id: 'pr1', icon: 'PR', name: 'Recorde!', desc: 'Bata seu primeiro PR', xp: 50, test: (x) => x.prs >= 1 },
-  { id: 'pr10', icon: 'PRx', name: 'Quebrando limites', desc: '10 PRs', xp: 150, test: (x) => x.prs >= 10 },
-  { id: 'pr50', icon: 'MAX', name: 'Máquina de PR', desc: '50 PRs', xp: 500, test: (x) => x.prs >= 50 },
-  { id: 's7', icon: '7D', name: 'Semana em chamas', desc: 'Sequência de 7 dias', xp: 100, test: (x) => x.bestStreak >= 7 },
-  { id: 's30', icon: '30D', name: 'Hábito formado', desc: 'Sequência de 30 dias', xp: 400, test: (x) => x.bestStreak >= 30 },
-  { id: 's100', icon: '100', name: 'Imparável', desc: 'Sequência de 100 dias', xp: 1000, test: (x) => x.bestStreak >= 100 },
-  { id: 'd7', icon: 'KC', name: 'Diário em dia', desc: '7 dias com dieta registrada', xp: 100, test: (x) => x.diaryDays >= 7 },
-  { id: 'd30', icon: 'KC+', name: 'Contador de macros', desc: '30 dias com dieta registrada', xp: 300, test: (x) => x.diaryDays >= 30 },
-  { id: 'p7', icon: 'P', name: 'Proteína em dia', desc: 'Bata a proteína em 7 dias', xp: 100, test: (x) => x.proteinDays >= 7 },
-  { id: 'p30', icon: 'P+', name: 'Anabólico natural', desc: 'Bata a proteína em 30 dias', xp: 300, test: (x) => x.proteinDays >= 30 },
-  { id: 'pf1', icon: '★', name: 'Dia perfeito', desc: 'Refeições, proteína, kcal e água no mesmo dia', xp: 75, test: (x) => x.perfectDays >= 1 },
-  { id: 'pf10', icon: '★★', name: 'Disciplina', desc: '10 dias perfeitos', xp: 300, test: (x) => x.perfectDays >= 10 },
-  { id: 'a1', icon: 'BF', name: 'Ponto de partida', desc: 'Primeira avaliação física', xp: 50, test: (x) => x.assessments >= 1 },
-  { id: 'a4', icon: 'BF4', name: 'Acompanhamento', desc: '4 avaliações físicas', xp: 200, test: (x) => x.assessments >= 4 },
-  { id: 'ph', icon: 'IMG', name: 'Antes e depois', desc: 'Fotos em 2 avaliações', xp: 100, test: (x) => x.photoAssessments >= 2 },
-  { id: 'v10', icon: '10T', name: '10 toneladas', desc: '10.000 kg de volume total', xp: 100, test: (x) => x.volume >= 10000 },
-  { id: 'v100', icon: '100T', name: '100 toneladas', desc: '100.000 kg de volume total', xp: 300, test: (x) => x.volume >= 100000 },
-  { id: 'v1000', icon: '1KT', name: 'Mil toneladas', desc: '1.000.000 kg de volume total', xp: 1000, test: (x) => x.volume >= 1000000 },
-  { id: 'plan', icon: 'PLN', name: 'Estrategista', desc: 'Monte sua dieta', xp: 50, test: (x) => x.hasPlan },
-  { id: 'goal1', icon: 'OBJ', name: 'Missão cumprida', desc: 'Conclua um objetivo pessoal', xp: 100, test: (x) => x.goalsDone >= 1 },
-  { id: 'c1', icon: 'CRD', name: 'Coração em dia', desc: 'Registre a 1ª atividade aeróbica', xp: 50, test: (x) => x.cardioCount >= 1 },
-  { id: 'c25', icon: 'C25', name: 'Cardio constante', desc: '25 atividades aeróbicas', xp: 250, test: (x) => x.cardioCount >= 25 },
-  { id: 'r5', icon: '5K', name: 'Primeiros 5 km', desc: 'Corra 5 km numa atividade', xp: 100, test: (x) => x.longestRun >= 5 },
-  { id: 'r10', icon: '10K', name: 'Dez mil', desc: 'Corra 10 km numa atividade', xp: 200, test: (x) => x.longestRun >= 10 },
-  { id: 'r21', icon: '21K', name: 'Meia maratona', desc: 'Corra 21,1 km numa atividade', xp: 500, test: (x) => x.longestRun >= 21.0975 },
-  { id: 'k100', icon: '100K', name: 'Estradeiro', desc: '100 km somando corrida, bike, etc.', xp: 300, test: (x) => x.cardioKm >= 100 },
-  { id: 'wq', icon: 'WK', name: 'Semana completa', desc: 'Todas as missões de uma semana', xp: 250, test: (x) => x.fullWeeks >= 1 },
+  { id: 'sup1', pillar: 'forca', icon: '1×', name: 'Supino do próprio peso', desc: 'Supino com 1RM igual ao seu peso', test: (x) => x1(x, 'supino', 1) },
+  { id: 'sup15', pillar: 'forca', icon: '1,5×', name: 'Supino 1,5×', desc: 'Uma vez e meia o seu peso', test: (x) => x1(x, 'supino', 1.5) },
+  { id: 'ag15', pillar: 'forca', icon: '1,5×', name: 'Agachamento 1,5×', desc: 'Uma vez e meia o seu peso', test: (x) => x1(x, 'agachamento', 1.5) },
+  { id: 'ag2', pillar: 'forca', icon: '2×', name: 'Agachamento 2×', desc: 'O dobro do seu peso nas costas', test: (x) => x1(x, 'agachamento', 2) },
+  { id: 'te2', pillar: 'forca', icon: '2×', name: 'Terra 2×', desc: 'O dobro do seu peso do chão', test: (x) => x1(x, 'terra', 2) },
+  { id: 'te25', pillar: 'forca', icon: '2,5×', name: 'Terra 2,5×', desc: 'Duas vezes e meia o seu peso', test: (x) => x1(x, 'terra', 2.5) },
+  { id: 'bf25', pillar: 'forca', icon: '+25%', name: 'Barra com carga', desc: 'Barra fixa com 25% do seu peso preso', test: (x) => x1(x, 'barra', 1.25) },
+  { id: 't300', pillar: 'forca', icon: '300', name: 'Total de 300 kg', desc: 'Agachamento, supino e terra somados', test: (x) => x.total >= 300 },
+  { id: 't400', pillar: 'forca', icon: '400', name: 'Total de 400 kg', desc: 'Agachamento, supino e terra somados', test: (x) => x.total >= 400 },
+  { id: 't500', pillar: 'forca', icon: '500', name: 'Total de 500 kg', desc: 'Agachamento, supino e terra somados', test: (x) => x.total >= 500 },
+  { id: 'recomp', pillar: 'forma', icon: '⇅', name: 'Recomposição', desc: 'Menos 1 kg de gordura e mais 0,5 kg de massa magra entre avaliações', test: (x) => x.recomp },
+  { id: 'cint5', pillar: 'forma', icon: '−5', name: 'Cintura −5 cm', desc: '5 cm a menos que na sua maior medida', test: (x) => x.waistDrop >= 5 },
+  { id: 'cint10', pillar: 'forma', icon: '−10', name: 'Cintura −10 cm', desc: '10 cm a menos que na sua maior medida', test: (x) => x.waistDrop >= 10 },
+  { id: 'half', pillar: 'forma', icon: '½', name: 'Cintura abaixo da metade', desc: 'Cintura menor que metade da altura', test: (x) => x.whtr > 0 && x.whtr < 0.5 },
+  { id: 'arm1', pillar: 'medidas', icon: '+1', name: 'Braço +1 cm', desc: 'Um centímetro a mais que na primeira avaliação', test: (x) => x.armGain >= 1 },
+  { id: 'arm3', pillar: 'medidas', icon: '+3', name: 'Braço +3 cm', desc: 'Três centímetros a mais que na primeira avaliação', test: (x) => x.armGain >= 3 },
+  { id: 'ph', pillar: 'medidas', icon: 'A/D', name: 'Antes e depois', desc: 'Fotos em avaliações com 8 semanas de distância', test: (x) => x.photoSpan >= 56 },
+  { id: 'dw4', pillar: 'nutricao', icon: '4S', name: 'Um mês na meta', desc: '4 semanas de dieta na meta, seguidas', test: (x) => x.dietRun >= 4 },
+  { id: 'dw12', pillar: 'nutricao', icon: '12S', name: 'Três meses na meta', desc: '12 semanas de dieta na meta, no total', test: (x) => x.dietWeeks >= 12 },
+  { id: 'tw4', pillar: 'constancia', icon: '4S', name: 'Bloco completo', desc: '4 semanas de treino completas, seguidas', test: (x) => x.trainRun >= 4 },
+  { id: 'tw12', pillar: 'constancia', icon: '12S', name: 'Trimestre completo', desc: '12 semanas de treino completas, seguidas', test: (x) => x.trainRun >= 12 },
+  { id: 'tw52', pillar: 'constancia', icon: '52', name: 'Um ano de semanas', desc: '52 semanas de treino completas, no total', test: (x) => x.trainWeeks >= 52 },
+  { id: 'w100', pillar: 'constancia', icon: '100', name: '100 treinos', desc: 'Cem treinos concluídos', test: (x) => x.workouts >= 100 },
+  { id: 'w300', pillar: 'constancia', icon: '300', name: '300 treinos', desc: 'Trezentos treinos concluídos', test: (x) => x.workouts >= 300 },
+  { id: 'v1000', pillar: 'constancia', icon: '1KT', name: 'Mil toneladas', desc: '1.000.000 kg levantados no total', test: (x) => x.volume >= 1000000 },
+  { id: 'r5', pillar: 'cardio', icon: '5K', name: '5 km', desc: 'Corra 5 km numa atividade', test: (x) => x.longestRun >= 5 },
+  { id: 'r10', pillar: 'cardio', icon: '10K', name: '10 km', desc: 'Corra 10 km numa atividade', test: (x) => x.longestRun >= 10 },
+  { id: 'r21', pillar: 'cardio', icon: '21K', name: 'Meia maratona', desc: 'Corra 21,1 km numa atividade', test: (x) => x.longestRun >= 21.0975 },
+  { id: 'k100', pillar: 'cardio', icon: '100K', name: '100 km', desc: 'Somando corrida, bike e outras', test: (x) => x.cardioKm >= 100 },
+  { id: 'c3', pillar: 'contratos', icon: '3', name: 'Palavra cumprida', desc: '3 contratos cumpridos', test: (x) => x.contracts >= 3 },
 ];
 
 // --- Agregado -----------------------------------------------------------------------
@@ -200,77 +122,89 @@ export function computeGame(s, today = dateKey()) {
   const start = dates.sort()[0] ?? today;
 
   const days = {};
-  const xpByDay = {};
   let streak = 0;
   let bestStreak = 0;
-  let totalXp = 0;
   const n = diffDays(today, start);
   for (let i = 0; i <= n; i++) {
     const date = addDays(start, i);
-    const d = dayStatus(s, date, idx, targetsFor(s, date, t));
+    const tt = targetsFor(s, date, t);
+    const d = dayStatus(s, date, idx, tt);
+    d.t = tt;
     streak = d.active ? streak + 1 : 0;
     bestStreak = Math.max(bestStreak, streak);
     d.streak = streak;
     days[date] = d;
-    xpByDay[date] = dayXp(d, streak);
-    totalXp += xpByDay[date];
   }
   // Sequência atual: hoje ainda não registrado não quebra a sequência de ontem.
   const currentStreak = days[today]?.active ? days[today].streak : days[addDays(today, -1)]?.streak ?? 0;
 
-  // Semanas
-  let fullWeeks = 0;
+  // Semanas completas (treino e dieta) e a maior sequência de cada
   const weeks = {};
+  const run = { train: 0, trainMax: 0, diet: 0, dietMax: 0, trainAll: 0, dietAll: 0 };
   for (let ws = weekStart(start); ws <= today; ws = addDays(ws, 7)) {
-    const w = weekStatus(s, ws, days);
+    const w = weekStatus(s, ws, days, today);
     weeks[ws] = w;
-    let wxp = 0;
-    for (const q of WEEKLY_QUESTS) if (w.done[q.key]) wxp += q.xp;
-    if (WEEKLY_QUESTS.every((q) => w.done[q.key])) fullWeeks++;
-    w.xp = wxp;
-    totalXp += wxp;
+    if (w.trainOk) { run.train++; run.trainAll++; } else if (w.past) run.train = 0;
+    if (w.dietOk) { run.diet++; run.dietAll++; } else if (w.past) run.diet = 0;
+    run.trainMax = Math.max(run.trainMax, run.train);
+    run.dietMax = Math.max(run.dietMax, run.diet);
   }
+  const from12 = addDays(weekStart(today), -7 * 11);
+  const w12 = Object.values(weeks).filter((w) => w.weekStart >= from12);
+  const pillars = pillarReport(s, { trainWeeks: w12.filter((w) => w.trainOk).length, dietWeeks: w12.filter((w) => w.dietOk).length });
 
-  // Objetivos
-  const goalsDone = s.goals.filter((g) => g.completedAt).length;
-  totalXp += goalsDone * XP.goal;
+  // Extrato de pontos
+  const events = [];
+  const add = (date, pts, label, pillar) => events.push({ date, pts, label, pillar });
+  for (const date of Object.keys(idx.sessions)) if (date <= today) add(date, POINTS.train, 'Treino concluído', 'constancia');
+  const prWeek = {};
+  for (const p of allPRs(s).sort((a, b) => a.date.localeCompare(b.date))) {
+    const ws = weekStart(p.date);
+    if ((prWeek[ws] = (prWeek[ws] ?? 0) + 1) <= POINTS.prWeekCap) add(p.date, POINTS.pr, 'Recorde pessoal', 'forca');
+  }
+  for (const w of Object.values(weeks)) {
+    if (w.trainOk) add(w.closedAt, POINTS.trainWeek, 'Semana de treino completa', 'constancia');
+    if (w.dietOk) add(addDays(w.weekStart, 6), POINTS.dietWeek, 'Semana de dieta na meta', 'nutricao');
+  }
+  let lastA = null;
+  for (const a of assessmentsAsc(s)) if (a.date <= today && (!lastA || diffDays(a.date, lastA) >= POINTS.assessmentGap)) { add(a.date, POINTS.assessment, 'Avaliação física', 'medidas'); lastA = a.date; }
+  for (const g of s.goals) if (g.completedAt && g.type !== 'custom') add(dateKey(new Date(g.completedAt)), POINTS.goal, 'Meta batida', 'forma');
+  for (const c of s.contractsDone ?? []) add(c.date, c.pts, `Contrato: ${c.label}`, c.pillar);
+  events.push(...gradePoints(s));
+  events.sort((a, b) => b.date.localeCompare(a.date));
+  const totalXp = events.reduce((a, e) => a + e.pts, 0);
+  const xpByDay = {};
+  for (const e of events) xpByDay[e.date] = (xpByDay[e.date] ?? 0) + e.pts;
 
-  // Conquistas
+  const level = densityLevel(totalXp, pillars, s.density?.level);
+  const contract = s.contract ? contractStatus(s, s.contract, { days, weeks }, today) : null;
+
+  // Fatos para as marcas
   const fs = finishedSessions(s);
-  const dayList = Object.values(days);
+  const str = strengthReport(s);
+  const rep = measureReport(s);
+  const as = assessmentsAsc(s);
+  const photos = as.filter((a) => a.photos?.length);
+  const waists = rep.waist?.points.map((p) => p.y) ?? [];
   const facts = {
     workouts: fs.length,
     prs: allPRs(s).length,
-    bestStreak,
-    diaryDays: dayList.filter((d) => d.mealsLogged > 0).length,
-    proteinDays: dayList.filter((d) => d.q.protein).length,
-    perfectDays: dayList.filter((d) => d.perfect).length,
-    assessments: s.assessments.length,
-    photoAssessments: s.assessments.filter((a) => a.photos?.length).length,
     volume: fs.reduce((a, x) => a + sessionStats(s, x).volume, 0),
-    hasPlan: !!(s.dietPlan || s.myDiet?.meals?.some((m) => m.items.length)),
-    goalsDone,
-    fullWeeks,
-    cardioCount: cardioSessions(s).length,
+    ratio: Object.fromEntries(Object.entries(str).map(([k, v]) => [k, v.ratio])),
+    total: ['agachamento', 'supino', 'terra'].every((k) => str[k]) ? ['agachamento', 'supino', 'terra'].reduce((a, k) => a + str[k].rm, 0) : 0,
+    recomp: as.some((b, i) => i > 0 && as.slice(0, i).some((a) => { if (a.bf == null || b.bf == null || a.method !== b.method || diffDays(b.date, a.date) < 21) return false; const c = compareAssessments(s, a, b); return c.fat <= -1 && c.lean >= 0.5; })),
+    waistDrop: waists.length ? Math.max(...waists) - waists[waists.length - 1] : 0,
+    whtr: rep.waist && s.profile?.height ? rep.waist.value / s.profile.height : 0,
+    armGain: Math.max(rep.armR?.total ?? 0, rep.armL?.total ?? 0),
+    photoSpan: photos.length > 1 ? diffDays(photos[photos.length - 1].date, photos[0].date) : 0,
+    trainWeeks: run.trainAll, dietWeeks: run.dietAll, trainRun: run.trainMax, dietRun: run.dietMax, curTrainRun: run.train,
+    contracts: (s.contractsDone ?? []).length,
     cardioKm: cardioTotals(cardioSessions(s)).km,
     longestRun: Math.max(0, ...cardioSessions(s, 'run').map((x) => Number(x.cardio?.distance) || 0)),
   };
-  const achievements = ACHIEVEMENTS.map((a) => ({ ...a, unlocked: a.test(facts) }));
-  totalXp += achievements.filter((a) => a.unlocked).reduce((acc, a) => acc + a.xp, 0);
+  const achievements = ACHIEVEMENTS.map((a) => ({ ...a, unlocked: !!a.test(facts) }));
 
-  const result = {
-    totalXp,
-    level: withRank(levelInfo(totalXp), s.settings?.rankStyle ?? 'faixa'),
-    streak: currentStreak,
-    bestStreak,
-    days,
-    xpByDay,
-    weeks,
-    today: days[today],
-    thisWeek: weeks[weekStart(today)],
-    achievements,
-    facts,
-  };
+  const result = { totalXp, level, pillars, contract, events, streak: currentStreak, bestStreak, days, xpByDay, weeks, today: days[today], thisWeek: weeks[weekStart(today)], achievements, facts };
   cache.set(s, { today, result });
   return result;
 }

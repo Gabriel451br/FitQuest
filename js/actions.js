@@ -83,7 +83,7 @@ export function nextWorkout(s, type = 'strength') {
 }
 
 export async function deleteSession(id) {
-  const ok = await confirmDialog('Excluir este treino do histórico? O XP ligado a ele também sai.', { ok: 'Excluir' });
+  const ok = await confirmDialog('Excluir este treino do histórico? Os pontos ligados a ele também saem.', { ok: 'Excluir' });
   if (!ok) return false;
   update((st) => {
     st.sessions = st.sessions.filter((x) => x.id !== id);

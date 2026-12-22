@@ -49,7 +49,7 @@ export function SettingsView({ s }) {
   };
 
   const reset = async () => {
-    if (!(await confirmDialog('Apagar TODOS os dados (treinos, dieta, avaliações, XP)? Isso não pode ser desfeito.', { ok: 'Apagar tudo' }))) return;
+    if (!(await confirmDialog('Apagar TODOS os dados (treinos, dieta, avaliações, nível)? Isso não pode ser desfeito.', { ok: 'Apagar tudo' }))) return;
     indexedDB.deleteDatabase('fitquest');
     replaceState(emptyState());
     go('hoje');
@@ -76,7 +76,7 @@ export function SettingsView({ s }) {
       ${cloudEnabled && html`
         <section class="card stack-sm">
           <h3 class="up">Social</h3>
-          <${Check} checked=${s.settings.socialPublic !== false} onChange=${setS('socialPublic')}>Aparecer no ranking geral (nível, XP, cargas)<//>
+          <${Check} checked=${s.settings.socialPublic !== false} onChange=${setS('socialPublic')}>Aparecer no ranking geral (nível, pressão, cargas)<//>
           <${Check} checked=${s.settings.socialShareWorkouts !== false} onChange=${setS('socialShareWorkouts')}>Compartilhar meus treinos com amigos<//>
           <p class="tiny muted">Dieta, peso, medidas e fotos nunca são compartilhados. Com o ranking desligado, só amigos veem seu resumo.</p>
         </section>
@@ -85,9 +85,6 @@ export function SettingsView({ s }) {
       <section class="card stack-sm">
         <h3 class="up">Aparência</h3>
         <${Seg} value=${s.settings.theme} onChange=${setS('theme')} options=${[['auto', 'Auto'], ['light', 'Claro'], ['dark', 'Escuro']]} />
-        <${Field} label="Graduações do nível">
-          <${Seg} value=${s.settings.rankStyle ?? 'faixa'} onChange=${setS('rankStyle')} options=${[['faixa', 'Faixas de Jiu-Jitsu'], ['militar', 'Patentes militares']]} />
-        <//>
       </section>
 
       <section class="card stack-sm">
@@ -112,7 +109,7 @@ export function SettingsView({ s }) {
           <span class="mono muted">${usage != null ? `${(usage / 1048576).toFixed(1)} MB usados` : ''}</span>
         </div>
         ${!persisted && html`<button class="btn sm" onClick=${async () => setPersisted(await requestPersistence())}>Proteger dados contra limpeza automática</button>`}
-        <p class="small muted">Dieta, treinos, avaliações, fotos e XP são salvos automaticamente neste aparelho/navegador e funcionam offline. Instale o app (Adicionar à tela inicial) para máxima proteção. Exporte com frequência para não perder nada ao trocar de celular ou limpar o navegador.</p>
+        <p class="small muted">Dieta, treinos, avaliações, fotos e nível são salvos automaticamente neste aparelho/navegador e funcionam offline. Instale o app (Adicionar à tela inicial) para máxima proteção. Exporte com frequência para não perder nada ao trocar de celular ou limpar o navegador.</p>
         <${Check} checked=${withPhotos} onChange=${setWithPhotos}>Incluir fotos no backup<//>
         <div class="grid-2">
           <button class="btn dark" onClick=${exportData}>Exportar</button>

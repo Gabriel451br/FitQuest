@@ -13,6 +13,7 @@ import { openScanner } from './scanner.js';
 import { unitsFor, unitText } from '../data/units.js';
 import { MyDietTab } from './mydiet.js';
 import { EnergyTab, CheckInBanner } from './energy.js';
+import { addWater } from '../actions.js';
 import { go } from '../nav.js';
 import { addDays, fmtDate, weekdayShort, weekDays, parseKey, num, uid } from '../util.js';
 
@@ -92,6 +93,13 @@ function DiaryTab({ s, today }) {
       </div>
 
       ${MEALS.map((m) => html`<${MealCard} key=${m.key} s=${s} date=${date} meal=${m} items=${entry.meals[m.key] ?? []} />`)}
+
+      <div class="card tight fl-water">
+        <${Icon} name="water" /><span class="grow">Água <b class="mono">${num((entry.water || 0) / 1000, 2)}</b> de ${num((t.water ?? 0) / 1000, 1)} L</span>
+        <button class="btn xs" onClick=${() => addWater(date, -250)} aria-label="Remover 250 ml">−</button>
+        <button class="btn xs dark" onClick=${() => addWater(date, 250)}>+250</button>
+        <button class="btn xs dark" onClick=${() => addWater(date, 500)}>+500</button>
+      </div>
 
       ${rem.kcal >= 150 && tot.kcal > 0 && html`
         <button class="nd-fill" onClick=${() => openCloseDay(date, rem)}>

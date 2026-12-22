@@ -37,6 +37,9 @@ export function emptyState() {
     macro: null, // periodização (macrociclo) opcional — ver macro.js
     sessions: [], // [{ id, date, workoutId, name, startedAt, finishedAt, exercises: [{ exId, sets: [...] }] }]
     activeSessionId: null,
+    density: null, // { level, at } nível mais alto alcançado (ver density.js)
+    contract: null, // contrato ativo { key, start, end, base?, target?, lift? }
+    contractsDone: [], // [{ key, label, date, pts, pillar }]
     goals: [], // [{ id, type, title, target, exId, createdAt, completedAt }]
     // intensity: coluna padrão nas séries ('rpe' | 'pct' | 'none'); cada exercício pode sobrescrever.
     settings: { theme: 'auto', intensity: 'rpe' },

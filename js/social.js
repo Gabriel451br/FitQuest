@@ -17,7 +17,7 @@ export function buildSummary(s, today = dateKey()) {
   const ws = weekStart(today);
   const fs = finishedSessions(s);
   const weekSessions = fs.filter((x) => weekStart(x.date) === ws);
-  const weekXp = Object.entries(g.xpByDay).filter(([d]) => weekStart(d) === ws).reduce((a, [, v]) => a + v, 0) + (g.thisWeek?.xp ?? 0);
+  const weekXp = Object.entries(g.xpByDay).filter(([d]) => weekStart(d) === ws).reduce((a, [, v]) => a + v, 0);
   const lifts = {};
   for (const id of new Set(fs.flatMap((x) => x.exercises.map((e) => e.exId)))) {
     const v = bestE1rm(s, id);

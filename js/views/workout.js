@@ -458,13 +458,13 @@ function SessionSummary({ s, ses, prs, close }) {
         <div><b>${st.minutes ?? '—'}</b><span>min</span></div>
         <div><b>${st.sets}</b><span>séries</span></div>
         <div><b>${num(st.volume)}</b><span>kg</span></div>
-        <div><b>+${100 + prs.length * 25}</b><span>XP</span></div>
+        <div><b>${prs.length}</b><span>${prs.length === 1 ? 'recorde' : 'recordes'}</span></div>
       </div>
       ${prs.length > 0 && html`
         <div class="list">
           ${prs.map((p) => html`<div class="li"><span class="tw-pr">PR</span><span class="t grow">${exerciseById(s, p.exId).name}</span><span class="mono small">${num(p.prev, 1)} → <b>${num(p.e1rm, 1)}</b> kg</span></div>`)}
         </div>`}
-      ${!prs.length && html`<p class="small muted center">Sem recordes hoje — consistência é o que constrói. 💪</p>`}
+      ${!prs.length && html`<p class="small muted center">Sem recordes hoje. Constância é o que constrói.</p>`}
     <//>
   `;
 }

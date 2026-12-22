@@ -42,8 +42,8 @@ export function Onboarding() {
   const steps = [
     html`
       <div class="stack">
-        <h1 class="onb-title">Sua jornada <em>fitness</em>, em modo jogo.</h1>
-        <p class="muted">Treino, dieta e corpo num só lugar. Cada registro vira XP, cada semana vira missão. Tudo fica salvo só neste dispositivo.</p>
+        <h1 class="onb-title">Seu físico é um <em>projeto</em>.</h1>
+        <p class="muted">Treino, dieta e corpo num só lugar. O app cruza tudo e mostra o que está funcionando. Os dados ficam salvos só neste dispositivo.</p>
         <${Field} label="Como quer ser chamado?">
           <input class="input" autofocus value=${f.name} onInput=${(e) => set('name')(e.target.value)} placeholder="Seu nome" maxlength="30" />
         <//>

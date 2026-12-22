@@ -1,12 +1,11 @@
-// Shell do app: roteamento por hash, barra superior, navegação e feedback de XP.
+// Shell do app: roteamento por hash, barra superior, navegação e aviso de novo nível.
 import { html, render, useEffect, useRef, useState } from './lib.js';
-import { useStore, getState, getEpoch } from './store.js';
+import { useStore, getState, getEpoch, update } from './store.js';
 import { cloudEnabled, useAuth } from './cloud.js';
 import { AuthView, Splash } from './views/auth.js';
 import { computeGame } from './game.js';
 import { Icon, toast } from './ui.js';
-import { RankBadge } from './views/rank.js';
-import { rankChange } from './ranks.js';
+import { CoreBadge } from './views/core.js';
 import { dateKey } from './util.js';
 import { go } from './nav.js';
 import { Onboarding } from './views/onboarding.js';
@@ -14,17 +13,17 @@ import { TodayView } from './views/today.js';
 import { TrainingView } from './views/training.js';
 import { DietView } from './views/diet.js';
 import { BodyView } from './views/body.js';
-import { JourneyView } from './views/journey.js';
+import { JourneyView, openLevelUp } from './views/journey.js';
 import { SettingsView } from './views/settings.js';
 import { SocialView } from './views/social.js';
 import './social.js';
 
 const TABS = [
-  ['hoje', 'Hoje', 'today'],
+  ['hoje', 'Início', 'home'],
   ['treino', 'Treino', 'train'],
   ['dieta', 'Dieta', 'diet'],
   ['corpo', 'Corpo', 'body'],
-  ['jornada', 'Jornada', 'trophy'],
+  ['jornada', 'Nível', 'trophy'],
   ['social', 'Social', 'users'],
 ];
 
@@ -56,23 +55,20 @@ function useTheme(theme) {
   }, [theme]);
 }
 
-// Mostra "+XP" e "LEVEL UP" quando o XP derivado sobe.
-function useXpFeedback(game) {
+// Novo nível e novas marcas. Só grava o nível alcançado logo depois de uma alteração feita aqui:
+// gravar ao abrir o app poderia sobrescrever, na nuvem, dados mais novos de outro aparelho.
+function useProgressFeedback(s, game) {
   const prev = useRef(null);
   useEffect(() => {
     const p = prev.current;
-    prev.current = { xp: game.totalXp, level: game.level.level, ach: game.achievements.filter((a) => a.unlocked).map((a) => a.id), epoch: getEpoch() };
-    if (!p || p.epoch !== getEpoch()) return;
-    const gained = game.totalXp - p.xp;
-    if (gained > 0) toast(`+${gained} XP`, 'xp');
-    if (game.level.level > p.level) {
-      const ch = rankChange(p.level, game.level.level, getState().settings?.rankStyle ?? 'faixa');
-      const msg = ch?.promotion ? `🎖️ PROMOÇÃO → ${ch.rank.name.toUpperCase()}` : ch ? `NOVO GRAU → ${ch.rank.full.toUpperCase()}` : `LEVEL UP → LV ${game.level.level}`;
-      setTimeout(() => toast(msg, 'xp'), 400);
-    }
-    const newAch = game.achievements.filter((a) => a.unlocked && !p.ach.includes(a.id));
-    newAch.forEach((a, i) => setTimeout(() => toast(`CONQUISTA: ${a.name.toUpperCase()}`), 800 + i * 400));
-  }, [game.totalXp]);
+    const on = game.achievements.filter((a) => a.unlocked).map((a) => a.id);
+    prev.current = { level: game.level.level, ach: on, epoch: getEpoch(), at: s.updatedAt };
+    if (!p || p.epoch !== getEpoch() || p.at === s.updatedAt) return;
+    const lv = game.level.level;
+    if (lv > (s.density?.level ?? 0)) update((st) => { st.density = { level: lv, at: dateKey() }; });
+    if (lv > p.level) openLevelUp(lv);
+    game.achievements.filter((a) => a.unlocked && !p.ach.includes(a.id)).slice(0, 2).forEach((a, i) => setTimeout(() => toast(`Nova marca: ${a.name}`, 'xp'), 300 + i * 500));
+  }, [game]);
 }
 
 function useOnline() {
@@ -98,12 +94,7 @@ function TopBar({ game }) {
         </button>
         <div class="spacer"></div>
         ${!online && html`<span class="net-chip" title="Sem internet: tudo continua salvo no aparelho e sincroniza depois">OFFLINE</span>`}
-        <button class="lvl-chip" onClick=${() => go('jornada')} aria-label=${`Nível ${lv.level}`} style="cursor:pointer">
-          <${RankBadge} level=${lv.level} size="sm" />
-          <span class="lv">LV ${lv.level}</span>
-          <span class="track"><i style=${`width:${Math.round(lv.pct * 100)}%`}></i></span>
-        </button>
-        <span class=${`streak-chip ${game.streak > 0 ? 'on' : ''}`} title="Sequência de dias ativos">${game.streak}D</span>
+        <button class="lvl-chip" onClick=${() => go('jornada')} aria-label=${`Nível ${lv.level}, ${lv.name}`}><${CoreBadge} level=${lv.level} size=${20} /><span class="lv">${lv.name}</span></button>
         <button class="icon-btn" onClick=${() => go('config')} aria-label="Configurações"><${Icon} name="gear" /></button>
       </div>
     </header>
@@ -138,7 +129,7 @@ function App() {
   }, []);
 
   const game = computeGame(s, today);
-  useXpFeedback(game);
+  useProgressFeedback(s, game);
 
   if (cloudEnabled && !auth.ready) return html`<${Splash} />`;
   if (cloudEnabled && !auth.user) return html`<${AuthView} />`;

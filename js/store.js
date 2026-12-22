@@ -26,7 +26,7 @@ const changeHooks = new Set();
 let saveTimer = null;
 let dirty = false;
 // Incrementa quando o estado é trocado em bloco (nuvem, conta, importação):
-// a UI usa isso para não comemorar XP que não foi ganho agora.
+// a UI usa isso para não comemorar nível que não foi alcançado agora.
 let epoch = 0;
 export const getEpoch = () => epoch;
 

@@ -1,93 +1,50 @@
-// HOJE: painel diário/semanal gamificado.
-import { RankBadge } from './rank.js';
-import { html, useState } from '../lib.js';
-import { targets, latestWeight } from '../store.js';
-import { DAILY_QUESTS, WEEKLY_QUESTS } from '../game.js';
+// INÍCIO: painel do projeto do físico. O que fazer hoje, como o projeto anda e o que ajustar.
+// Nível e pontos ficam numa linha no fim; a parte gamificada mora na aba Nível.
+import { html, useMemo } from '../lib.js';
+import { targetsFor, latestWeight, currentBf } from '../store.js';
+import { progressReport } from '../insights.js';
+import { weightTrend } from '../energy.js';
+import { weeklySets } from '../training.js';
+import { volumeZone } from '../generator.js';
+import { GOALS } from '../calc.js';
 import { Icon, Ring, MacroRow, Bar } from '../ui.js';
-import { addWater, openWeighIn, nextWorkout, startSession } from '../actions.js';
-import { weekDays, weekdayShort, parseKey, fmtDate, num } from '../util.js';
+import { openWeighIn, nextWorkout, startSession } from '../actions.js';
+import { BodyMap } from './bodymap.js';
+import { sgn } from './musclemap.js';
+import { InsightList } from './evolution.js';
+import { openAssessment } from './assessment.js';
+import { goalProgress, openGoalForm } from './goals.js';
+import { CoreBadge } from './core.js';
+import { weekDays, weekStart, weekdayShort, fmtDate, num } from '../util.js';
 import { go } from '../nav.js';
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-}
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; };
 
 export function TodayView({ s, game, today }) {
-  const t = targets(s);
+  const r = useMemo(() => progressReport(s, { days: 28, today }), [s, today]);
   const d = game.today;
-  const lv = game.level;
-  const xpToday = game.xpByDay[today] ?? 0;
-  const doneCount = DAILY_QUESTS.filter((q) => d.q[q.key]).length;
+  const t = targetsFor(s, today);
   const nw = nextWorkout(s);
   const active = s.sessions.find((x) => x.id === s.activeSessionId && !x.finishedAt);
-
-  const questAction = {
-    meals: () => go('dieta'),
-    protein: () => go('dieta'),
-    kcal: () => go('dieta'),
-    water: () => addWater(today, 250),
-    train: () => (active ? go('treino/sessao') : nw ? startSession(nw, today) : go('treino')),
-    weigh: () => openWeighIn(today),
-  };
-
+  const lv = game.level;
+  const left = Math.round((t?.kcal ?? 0) - d.tot.kcal);
   return html`
-    <div class="stack">
+    <div class="stack hm">
       <div class="page-head">
-        <div>
-          <div class="eyebrow">${weekdayShort(today)} · ${fmtDate(today, { year: true })}</div>
-          <h1>${greeting()}, ${s.profile.name.split(' ')[0]}</h1>
-        </div>
+        <div><p class="hm-date">${weekdayShort(today)}, ${fmtDate(today)}</p><h1>${greeting()}, ${s.profile.name.split(' ')[0]}</h1></div>
       </div>
 
-      <section class="card accent">
-        <div class="hero">
-          <div>
-            <div class="row" style="gap:8px;align-items:center"><${RankBadge} level=${lv.level} /><span class="eyebrow">${lv.title}</span></div>
-            <div class="lvl-big">LV${String(lv.level).padStart(2, '0')}</div>
-          </div>
-          <div class="right">
-            <div class="mono" style="font-size:22px;font-weight:800">+${xpToday}</div>
-            <div class="eyebrow">XP hoje</div>
-          </div>
+      <section class=${`card hm-train ${active ? 'live' : ''}`}>
+        <div class="grow">
+          <small>${active ? 'Em andamento' : d.q.train ? 'Treino de hoje feito. Próximo:' : 'Próximo treino'}</small>
+          <h2>${active ? active.name : nw ? nw.name : 'Monte sua rotina'}</h2>
+          ${!active && nw?.exercises?.length ? html`<p>${nw.exercises.length} exercícios${nw.sessionMin ? `, cerca de ${nw.sessionMin} min` : ''}</p>` : ''}
         </div>
-        <div class="xp-bar" style="margin-top:14px">
-          <i style=${`width:${Math.round(lv.pct * 100)}%`}></i>
-          <span>${num(lv.into)} / ${num(lv.need)} XP</span>
-        </div>
-        <div class="row-sb small" style="margin-top:10px;font-weight:700">
-          <span>🔥 ${game.streak} dia${game.streak === 1 ? '' : 's'} seguidos</span>
-          <span class="mono">${num(game.totalXp)} XP total</span>
-        </div>
+        <button class="btn primary" onClick=${() => (active ? go('treino/sessao') : nw ? startSession(nw, today) : go('treino/montar'))}><${Icon} name=${nw || active ? 'play' : 'plus'} size="16" />${active ? 'Continuar' : nw ? 'Começar' : 'Montar'}</button>
       </section>
-
-      ${active && html`
-        <button class="card ink row-sb" style="text-align:left;cursor:pointer" onClick=${() => go('treino/sessao')}>
-          <div><div class="eyebrow">Treino em andamento</div><h3 style="margin-top:4px">${active.name}</h3></div>
-          <${Icon} name="chev" />
-        </button>
-      `}
-
-      <section class="grid-2">
-        <button class="card tight" style="text-align:left;cursor:pointer" onClick=${() => (active ? go('treino/sessao') : nw ? startSession(nw, today) : go('treino'))}>
-          <div class="eyebrow">Próximo treino</div>
-          <h3 style="margin:6px 0 10px">${active ? active.name : nw ? nw.name : 'Monte sua rotina'}</h3>
-          <span class="btn sm dark"><${Icon} name="play" />${active ? 'Continuar' : nw ? 'Iniciar' : 'Criar'}</span>
-        </button>
-        <button class="card tight" style="text-align:left;cursor:pointer" onClick=${() => openWeighIn(today)}>
-          <div class="eyebrow">Peso atual</div>
-          <div class="mono" style="font-size:28px;font-weight:700;margin:6px 0 4px">${num(latestWeight(s), 1)}<small class="muted" style="font-size:13px"> kg</small></div>
-          <span class="small muted">${d.q.weigh ? 'Pesado hoje ✓' : 'Toque para registrar'}</span>
-        </button>
-      </section>
-
-      <${Missions} d=${d} t=${t} doneCount=${doneCount} questAction=${questAction} />
 
       <section class="card">
-        <div class="card-title">
-          <h3 class="up">Nutrição</h3>
-          <button class="btn sm primary" onClick=${() => go('dieta')}><${Icon} name="plus" />Refeição</button>
-        </div>
+        <div class="card-title"><h3>Alimentação</h3><button class="btn sm dark" onClick=${() => go('dieta')}><${Icon} name="plus" size="14" />Refeição</button></div>
         <div class="row" style="gap:16px;align-items:center">
           <${Ring} value=${Math.round(d.tot.kcal)} target=${t?.kcal} />
           <div class="stack-sm grow">
@@ -96,100 +53,77 @@ export function TodayView({ s, game, today }) {
             <${MacroRow} label="Gord" color="f" value=${d.tot.f} target=${t?.fat} />
           </div>
         </div>
-        <hr class="rule" style="margin:14px 0 10px" />
-        <div class="row-sb">
-          <div class="row" style="gap:6px;white-space:nowrap"><${Icon} name="water" /><span class="mono small"><b>${num(d.water / 1000, 2)}</b><span class="muted">/${num((t?.water ?? 0) / 1000, 1)} L</span></span></div>
-          <div class="row">
-            <button class="btn xs" onClick=${() => addWater(today, -250)} aria-label="Remover 250 ml">−</button>
-            <button class="btn xs dark" onClick=${() => addWater(today, 250)}>+250</button>
-            <button class="btn xs dark" onClick=${() => addWater(today, 500)}>+500</button>
-          </div>
-        </div>
+        ${t && html`<p class="hm-left">${left >= 0 ? html`Restam <b>${num(left)} kcal</b> e <b>${num(Math.max(0, t.protein - d.tot.p))} g</b> de proteína.` : html`<b>${num(-left)} kcal</b> acima da meta de hoje.`}</p>`}
       </section>
 
-      <${WeekCard} s=${s} game=${game} today=${today} />
+      <${Project} s=${s} r=${r} today=${today} />
+      <${Week} s=${s} game=${game} today=${today} />
+      <${Assess} s=${s} r=${r} />
+      <${GoalLine} s=${s} />
+
+      <button class="hm-level" onClick=${() => go('jornada')}>
+        <${CoreBadge} level=${lv.level} size=${34} />
+        <span class="grow"><b>${lv.name}</b><small>${lv.next ? (lv.missing === 1 ? `Falta 1 requisito para ${lv.next.name}` : `Faltam ${lv.missing} requisitos para ${lv.next.name}`) : 'Densidade máxima'}</small></span>
+        <${Icon} name="chev" size="16" />
+      </button>
     </div>
   `;
 }
 
-function WeekCard({ s, game, today }) {
-  const days = weekDays(today);
-  const w = game.thisWeek;
+function Project({ s, r, today }) {
+  const tr = weightTrend(s.weights, today).slice(-28);
+  const ys = tr.map((x) => x.trend);
+  const lo = Math.min(...ys); const hi = Math.max(...ys);
+  const line = tr.length > 6 ? tr.map((x, i) => `${i ? 'L' : 'M'}${((i / (tr.length - 1)) * 100).toFixed(1)},${(28 - ((x.trend - lo) / (hi - lo || 1)) * 24).toFixed(1)}`).join('') : null;
   return html`
-    <section class="stack-sm">
-      <div class="section-head">
-        <h2>Semana</h2>
-        <span class="tag">+${w?.xp ?? 0} XP</span>
+    <section class="card hm-proj">
+      <div class="card-title"><h3>Projeto: ${GOALS[r.goal]?.label?.toLowerCase()}</h3><span class=${`ev-status s-${r.status.key}`}>${r.status.label}</span></div>
+      <div class="hm-weight">
+        <button onClick=${() => openWeighIn(today)}><small>Peso (tendência)</small><b>${num(tr[tr.length - 1]?.trend ?? latestWeight(s), 1)}<i> kg</i></b><span>${s.weights.some((w) => w.date === today) ? 'Pesado hoje' : 'Registrar peso'}</span></button>
+        ${line && html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path d=${line} /></svg>`}
       </div>
-      <div class="week">
-        ${days.map((k) => {
-          const d = game.days[k];
-          const future = k > today;
-          return html`
-            <div class=${`wd ${k === today ? 'today' : ''} ${d?.active ? 'active' : ''} ${future ? 'future' : ''}`}>
-              <div class="d">${weekdayShort(k)}</div>
-              <div class="n">${parseKey(k).getDate()}</div>
-              <div class="pips">
-                ${d?.q.train && html`<i title="Treino"></i>`}
-                ${d?.q.protein && html`<i title="Proteína" class="bg-p"></i>`}
-                ${d?.q.kcal && html`<i title="Calorias" class="bg-c"></i>`}
-              </div>
-            </div>
-          `;
-        })}
+      <div class="ev-nums">
+        <div><small>Ritmo</small><b>${r.weight?.enough ? sgn(r.weight.now, 2) : '—'}</b><span>kg/sem</span></div>
+        <div><small>Plano</small><b>${sgn(r.plan, 2)}</b><span>kg/sem</span></div>
+        <div><small>Força</small><b>${r.strength ? sgn(r.strength.pct) : '—'}</b><span>% em 4 sem</span></div>
       </div>
-      <details class="fold">
-        <summary><span>Metas da semana</span><span class="mono tiny">${w ? WEEKLY_QUESTS.filter((q) => w.done[q.key]).length : 0}/${WEEKLY_QUESTS.length}</span></summary>
-      <div class="list">
-        ${w && WEEKLY_QUESTS.map((q) => {
-          const [cur, max] = w.progress[q.key];
-          const done = w.done[q.key];
-          return html`
-            <div class=${`quest ${done ? 'done' : ''}`} style="flex-wrap:wrap">
-              <span class="box">${done && html`<${Icon} name="check" size="14" />`}</span>
-              <span class="qt grow small" style="font-weight:600">${q.label(w.trainTarget)}</span>
-              <span class="xp">+${q.xp}</span>
-              <div style="flex-basis:100%;display:flex;gap:10px;align-items:center;padding-left:34px">
-                <div class="grow"><${Bar} value=${cur} max=${max} cls="sm acc" /></div>
-                <span class="mono tiny">${cur}/${max}</span>
-              </div>
-            </div>
-          `;
-        })}
-      </div>
-      </details>
-    </section>
-  `;
+      <${InsightList} r=${r} limit=${2} />
+      <button class="link-btn" onClick=${() => go('corpo/evolucao')}>Ver evolução completa</button>
+    </section>`;
 }
 
-// Missões do dia: pendentes primeiro; as concluídas ficam recolhidas.
-function Missions({ d, t, doneCount, questAction }) {
-  const [all, setAll] = useState(false);
-  const pending = DAILY_QUESTS.filter((q) => !d.q[q.key]);
-  const done = DAILY_QUESTS.filter((q) => d.q[q.key]);
-  const shown = all ? [...pending, ...done] : pending.slice(0, 4);
-  const hidden = DAILY_QUESTS.length - shown.length;
+function Week({ s, game, today }) {
+  const w = game.thisWeek;
+  const sets = weeklySets(s, weekStart(today));
+  const any = Object.values(sets).some((v) => v > 0);
   return html`
-    <section class="stack-sm">
-      <div class="section-head">
-        <h2>Missões do dia</h2>
-        <span class="tag fill">${doneCount}/${DAILY_QUESTS.length}</span>
+    <section class="card">
+      <div class="card-title"><h3>Semana</h3><span class="small"><b>${w?.trainCount ?? 0}</b> de ${w?.trainTarget} treinos</span></div>
+      <div class="hm-week">
+        ${weekDays(today).map((k) => { const x = game.days[k]; return html`
+          <div key=${k} class=${k === today ? 'now' : k > today ? 'fut' : ''}><small>${weekdayShort(k).slice(0, 3)}</small>
+            <i class=${x?.q.train ? 't on' : 't'} title=${x?.q.train ? 'Treinou' : ''}>${x?.q.train && html`<${Icon} name="check" size="14" />`}</i>
+            <u class=${x?.tot.kcal >= 800 ? (x.q.kcal ? 'hit' : 'log') : ''} title=${x?.q.kcal ? 'Dieta na meta' : ''}></u></div>`; })}
       </div>
-      <div class="list">
-        ${shown.map((q) => html`
-          <button class=${`quest li btnlike ${d.q[q.key] ? 'done' : ''}`} key=${q.key} onClick=${questAction[q.key]}>
-            <span class="box">${d.q[q.key] && html`<${Icon} name="check" size="14" />`}</span>
-            <span class="qt">${q.label}${q.key === 'water' ? html` <span class="muted mono small">${num(d.water / 1000, 2)}/${num((t?.water ?? 0) / 1000, 1)} L</span>` : ''}</span>
-            <span class="xp">+${q.xp} XP</span>
-          </button>
-        `)}
-        ${!pending.length && !all && html`<div class="quest done"><span class="box"><${Icon} name="check" size="14" /></span><span class="qt">Todas as missões concluídas</span></div>`}
-        ${d.perfect
-          ? html`<div class="quest done" style="background:var(--accent);color:var(--accent-ink)"><span class="box">★</span><b class="up">Dia perfeito</b><span class="xp">+50 XP</span></div>`
-          : html`<div class="quest"><span class="box">★</span><span class="muted small">Refeições + proteína + kcal + água = dia perfeito</span><span class="xp">+50 XP</span></div>`}
-      </div>
-      ${hidden > 0 && html`<button class="more-btn" onClick=${() => setAll(true)}>Ver todas (${hidden} ${done.length && !pending.slice(4).length ? 'concluídas' : 'a mais'})</button>`}
-      ${all && html`<button class="more-btn" onClick=${() => setAll(false)}>Mostrar menos</button>`}
-    </section>
-  `;
+      <p class="hm-key"><span><u class="hit"></u>dieta na meta</span><span><u class="log"></u>dieta registrada</span></p>
+      ${any && html`<${BodyMap} cls=${(m) => `z-${volumeZone(m, sets[m] ?? 0)}`} onTap=${() => go('corpo')} legend=${[['z-baixo', 'Pouco'], ['z-manter', 'Manutenção'], ['z-ideal', 'Ideal'], ['z-alto', 'Alto']]} />`}
+    </section>`;
+}
+
+function Assess({ s, r }) {
+  const bf = currentBf(s);
+  const ago = r.assessedAgo;
+  const due = ago == null || ago >= 28;
+  return html`
+    <section class="card hm-row">
+      <div class="grow"><h3>Avaliação física</h3><p>${ago == null ? 'Comece com peso, cintura e pescoço: leva 3 minutos.' : `${bf != null ? `${num(bf, 1)}% de gordura. ` : ''}${ago === 0 ? 'Feita hoje' : `Há ${ago} ${ago === 1 ? 'dia' : 'dias'}`}${due ? ': hora de medir de novo.' : `, próxima em ${28 - ago}.`}`}</p></div>
+      <button class=${`btn sm ${due ? 'dark' : ''}`} onClick=${() => (due ? openAssessment() : go('corpo'))}>${due ? 'Avaliar' : 'Ver mapa'}</button>
+    </section>`;
+}
+
+function GoalLine({ s }) {
+  const open = s.goals.filter((g) => !g.completedAt).slice(0, 2);
+  if (!open.length) return html`<section class="card hm-row"><div class="grow"><h3>Meta</h3><p>Dê um número ao projeto: peso, medida ou carga.</p></div><button class="btn sm" onClick=${openGoalForm}>Definir</button></section>`;
+  return html`<section class="card hm-goals">${open.map((g) => { const p = goalProgress(s, g); return html`
+    <button key=${g.id} onClick=${() => go('corpo/evolucao')}><span class="row-sb"><b>${g.title}</b><small>${p.label}</small></span><${Bar} value=${p.pct * 100} max=${100} cls="sm acc" /></button>`; })}</section>`;
 }

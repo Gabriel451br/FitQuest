@@ -83,7 +83,7 @@ export function progressReport(s, { days = 56, today = dateKey() } = {}) {
   const lift = ses.filter((x) => !isCardio(x));
   const first = finishedSessions(s)[0]?.date;
   const activeWeeks = first ? Math.max(1, Math.min(weeks, diffDays(today, first) / 7)) : weeks;
-  const training = { n: ses.length, perWeek: ses.length / activeWeeks, target: p.trainDays ?? 3, lift: lift.length };
+  const training = { n: ses.length, perWeek: ses.length / activeWeeks, target: p.trainDays ?? 3, lift: lift.length, never: !(s.sessions ?? []).some((x) => x.finishedAt) };
   const muscles = strengthTrend(s, { days, today });
   const vals = Object.values(muscles);
   const strength = vals.length ? { pct: avg(vals.map((m) => m.pct)), muscles, up: Object.entries(muscles).filter(([, m]) => m.pct >= 1).length, down: Object.entries(muscles).filter(([, m]) => m.pct <= -1).length } : null;
@@ -142,7 +142,8 @@ function diagnose(r) {
   if (D && okLog && D.p < D.tP * 0.85) add(F && F.pct < 0 ? 9 : 7, 'warn', 'Proteína abaixo da meta', `Média de ${num(D.p)} g para uma meta de ${num(D.tP)} g${F && F.pct < 0 ? ', e a força está caindo' : ''}.`, { label: 'Ver plano alimentar', go: 'dieta/dieta' });
   else if (D && okLog && D.protDays / D.days >= 0.8) add(3, 'good', 'Proteína em dia', `Meta batida em ${D.protDays} de ${D.days} dias registrados.`);
 
-  if (T.perWeek < T.target * 0.7) add(8, 'warn', 'Treinando menos do que o planejado', `${num(T.perWeek, 1)} treinos por semana; o plano é ${T.target}. ${T.perWeek < 2.5 ? 'Um treino de corpo todo rende mais nessa frequência.' : 'Uma divisão com menos dias pode encaixar melhor.'}`, { label: 'Montar treino', do: 'builder' });
+  if (T.never) add(8, 'info', 'Comece pelo treino', 'Com duas semanas de treinos registrados o app compara força, volume e peso para você.', { label: 'Montar treino', do: 'builder' });
+  else if (T.perWeek < T.target * 0.7) add(8, 'warn', 'Treinando menos do que o planejado', `${num(T.perWeek, 1)} treinos por semana; o plano é ${T.target}. ${T.perWeek < 2.5 ? 'Um treino de corpo todo rende mais nessa frequência.' : 'Uma divisão com menos dias pode encaixar melhor.'}`, { label: 'Montar treino', do: 'builder' });
 
   if (F) {
     const low = Object.entries(F.muscles).filter(([m, x]) => BIG.has(m) && x.pct < 0.5 && V[m] < LANDMARKS[m].mev).map(([m]) => m);

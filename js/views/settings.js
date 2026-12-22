@@ -76,7 +76,7 @@ export function SettingsView({ s }) {
       ${cloudEnabled && html`
         <section class="card stack-sm">
           <h3 class="up">Social</h3>
-          <${Check} checked=${s.settings.socialPublic !== false} onChange=${setS('socialPublic')}>Aparecer no ranking geral (nível, pressão, cargas)<//>
+          <${Check} checked=${s.settings.socialPublic !== false} onChange=${setS('socialPublic')}>Aparecer no ranking geral (nível, pontos, cargas)<//>
           <${Check} checked=${s.settings.socialShareWorkouts !== false} onChange=${setS('socialShareWorkouts')}>Compartilhar meus treinos com amigos<//>
           <p class="tiny muted">Dieta, peso, medidas e fotos nunca são compartilhados. Com o ranking desligado, só amigos veem seu resumo.</p>
         </section>

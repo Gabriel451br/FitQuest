@@ -1,6 +1,6 @@
-// Densidade: o sistema de níveis do app. Cada nível é um material mais denso que o anterior.
-// Para subir é preciso ter PRESSÃO (pontos) e cumprir os REQUISITOS dos pilares. Pontos premiam
-// quem trabalha; requisitos exigem resultado: força, forma e medidas de verdade. Puro, sem DOM.
+// Níveis de atleta, de Estreante a Lenda. Para subir é preciso ter PONTOS e cumprir os REQUISITOS
+// dos pilares. Pontos premiam quem trabalha; requisitos exigem resultado de verdade: força, shape
+// e medidas. Puro, sem DOM.
 import { strengthReport, measureReport, shapeIndex, bfScore, ffmi, LIFTS, GRADES, MEASURES, assessmentsAsc } from './physique.js';
 import { currentBf, latestWeight } from './selectors.js';
 import { bestE1rm } from './training.js';
@@ -9,29 +9,32 @@ import { addDays, diffDays, dateKey, num } from './util.js';
 
 export const PILLARS = {
   forca: { label: 'Força', desc: 'Média dos seus 3 melhores levantamentos em relação ao peso do corpo.' },
-  forma: { label: 'Forma', desc: 'Percentual de gordura, massa magra pela altura e cintura.' },
+  forma: { label: 'Shape', desc: 'Percentual de gordura, massa magra pela altura e cintura.' },
   medidas: { label: 'Medidas', desc: 'Tamanho dos grupos musculares para a sua altura.' },
-  nutricao: { label: 'Nutrição', desc: 'Semanas dentro da meta nas últimas 12.' },
-  constancia: { label: 'Constância', desc: 'Semanas de treino completas nas últimas 12.' },
+  nutricao: { label: 'Dieta', desc: 'Semanas dentro da meta nas últimas 12.' },
+  constancia: { label: 'Disciplina', desc: 'Semanas de treino completas nas últimas 12.' },
 };
 
-// [nome, densidade g/cm³, cor, pontos, requisitos (nota 0–5 por pilar)]
+// [nome, feminino, cor, frase, pontos, requisitos (nota 0–5 por pilar)]
 const T = [
-  ['Areia', '1,6', '#d8bd85', 0, {}],
-  ['Concreto', '2,4', '#a9a69c', 300, { constancia: 1 }],
-  ['Granito', '2,7', '#8a7f86', 1000, { constancia: 2, forca: 1 }],
-  ['Titânio', '4,5', '#8fa9bf', 2500, { constancia: 2, nutricao: 1, forca: 1.7, forma: 1 }],
-  ['Ferro', '7,9', '#b0583a', 5000, { constancia: 2.5, nutricao: 1.5, forca: 2.3, forma: 1.8, medidas: 1.5 }],
-  ['Cobre', '9,0', '#d9793b', 9000, { constancia: 3, nutricao: 2, forca: 2.8, forma: 2.4, medidas: 2.1 }],
-  ['Chumbo', '11,3', '#6d7c94', 15000, { constancia: 3, nutricao: 2.5, forca: 3.3, forma: 2.9, medidas: 2.6 }],
-  ['Tungstênio', '19,3', '#4c8c86', 24000, { constancia: 3.5, nutricao: 3, forca: 3.8, forma: 3.3, medidas: 3.1 }],
-  ['Ósmio', '22,6', '#5a78e8', 36000, { constancia: 3.5, nutricao: 3, forca: 4.3, forma: 3.8, medidas: 3.6 }],
-  ['Nêutron', '∞', '#c6ff00', 55000, { constancia: 4, nutricao: 3.5, forca: 4.7, forma: 4.2, medidas: 4 }],
+  ['Estreante', null, '#9aa0a6', 'Todo mundo começa aqui.', 0, {}],
+  ['Desafiante', null, '#3fa66b', 'Entrou para valer.', 300, { constancia: 1 }],
+  ['Competidor', 'Competidora', '#2f8fd8', 'Já tem força de base.', 1000, { constancia: 2, forca: 1 }],
+  ['Guerreiro', 'Guerreira', '#4b5fe0', 'Treina, come e mostra resultado.', 2500, { constancia: 2, nutricao: 1, forca: 1.7, forma: 1 }],
+  ['Gladiador', 'Gladiadora', '#8a4fd8', 'Forte em todas as frentes.', 5000, { constancia: 2.5, nutricao: 1.5, forca: 2.3, forma: 1.8, medidas: 1.5 }],
+  ['Finalista', null, '#d94f8c', 'Entre os melhores da academia.', 9000, { constancia: 3, nutricao: 2, forca: 2.8, forma: 2.4, medidas: 2.1 }],
+  ['Campeão', 'Campeã', '#e2a91b', 'Físico e força de destaque.', 15000, { constancia: 3, nutricao: 2.5, forca: 3.3, forma: 2.9, medidas: 2.6 }],
+  ['Invicto', 'Invicta', '#e8702a', 'Ninguém tira do trilho.', 24000, { constancia: 3.5, nutricao: 3, forca: 3.8, forma: 3.3, medidas: 3.1 }],
+  ['Titã', null, '#d8322f', 'Números de outro patamar.', 36000, { constancia: 3.5, nutricao: 3, forca: 4.3, forma: 3.8, medidas: 3.6 }],
+  ['Lenda', null, '#c6ff00', 'O topo. Poucos chegam.', 55000, { constancia: 4, nutricao: 3.5, forca: 4.7, forma: 4.2, medidas: 4 }],
 ];
-export const LEVELS = T.map(([name, density, color, points, req], i) => ({ level: i + 1, name, density, color, points, req }));
+export const LEVELS = T.map(([name, fem, color, line, points, req], i) => ({ level: i + 1, name, fem, color, line, points, req }));
 export const levelAt = (n) => LEVELS[Math.max(1, Math.min(LEVELS.length, Math.round(n) || 1)) - 1];
-/** Nível de outra pessoa pelo nome publicado (perfis de versões antigas não têm material → null). */
-export const levelByName = (name) => LEVELS.find((l) => l.name === name) ?? null;
+export const nameOf = (L, sex) => (sex === 'F' && L.fem) || L.name;
+// Nomes publicados pela versão anterior, na mesma ordem
+const OLD = ['Areia', 'Concreto', 'Granito', 'Titânio', 'Ferro', 'Cobre', 'Chumbo', 'Tungstênio', 'Ósmio', 'Nêutron'];
+/** Nível de outra pessoa pelo nome publicado (faixas e patentes antigas não valem → null). */
+export const levelByName = (name) => (name && (LEVELS.find((l) => l.name === name || l.fem === name) ?? LEVELS[OLD.indexOf(name)])) || null;
 
 export const POINTS = { train: 20, trainWeek: 100, dietWeek: 100, pr: 40, prWeekCap: 3, assessment: 80, assessmentGap: 21, goal: 150, gradeLift: 120, gradeMeasure: 60 };
 
@@ -86,7 +89,7 @@ export function pillarReport(s, { trainWeeks = 0, dietWeeks = 0 } = {}) {
 }
 
 const reqsFor = (L, points, pil) => [
-  { key: 'pontos', label: 'Pressão', have: points, need: L.points, ok: points >= L.points, hint: 'Treinos, semanas completas, recordes, avaliações e contratos somam pressão.' },
+  { key: 'pontos', label: 'Pontos', have: points, need: L.points, ok: points >= L.points, hint: 'Treinos, semanas completas, recordes, avaliações e desafios somam pontos.' },
   ...Object.entries(L.req).map(([k, need]) => {
     const h = pil[k];
     const wk = k === 'nutricao' || k === 'constancia';
@@ -99,12 +102,13 @@ const reqsFor = (L, points, pil) => [
 ];
 
 /** Nível atual (o alcançado nunca cai) e o que falta para o próximo. */
-export function densityLevel(points, pil, stored = 0) {
+export function athleteLevel(points, pil, stored = 0, sex = 'M') {
   let n = 1;
   while (n < LEVELS.length && reqsFor(LEVELS[n], points, pil).every((r) => r.ok)) n++;
   n = Math.max(n, Math.min(LEVELS.length, stored || 0), 1);
-  const cur = LEVELS[n - 1];
-  const next = LEVELS[n] ?? null;
+  const named = (L) => ({ ...L, name: nameOf(L, sex) });
+  const cur = named(LEVELS[n - 1]);
+  const next = LEVELS[n] ? named(LEVELS[n]) : null;
   const reqs = next ? reqsFor(next, points, pil) : [];
   return {
     ...cur, title: cur.name, next, reqs, missing: reqs.filter((r) => !r.ok).length,
@@ -112,7 +116,7 @@ export function densityLevel(points, pil, stored = 0) {
   };
 }
 
-// --- Contratos: desafios de 4 a 8 semanas com resultado medido -----------------------------------
+// --- Desafios: contratos de 4 a 8 semanas com resultado medido -----------------------------------
 
 const WK = (n) => n * 7;
 const bestLift = (s, exId, from, to) => Math.max(0, ...(s.sessions ?? []).filter((x) => x.finishedAt && x.date >= from && x.date <= to).map((x) => bestE1rm({ ...s, sessions: [x] }, exId)));

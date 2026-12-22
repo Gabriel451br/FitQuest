@@ -1,5 +1,5 @@
 // SOCIAL: feed de treinos dos amigos, ranking, amigos e duelos (comparação).
-import { LevelTag } from './core.js';
+import { LevelTag } from './emblem.js';
 import { html, useState, useEffect, useMemo } from '../lib.js';
 import { update, getState, exerciseById } from '../store.js';
 import { cloudEnabled, useAuth, currentUserId, currentUsername } from '../cloud.js';
@@ -13,7 +13,7 @@ import { Icon, openModal, Sheet, Seg, toast, confirmDialog, Empty, Stat } from '
 import { num, fmtDate, dateKey, weekStart, diffDays } from '../util.js';
 
 const METRICS = [
-  ['xp', 'Pressão', (p) => p.xp, ' pts'],
+  ['xp', 'Pontos', (p) => p.xp, ' pts'],
   ['week_xp', 'Na semana', (p) => (isThisWeek(p) ? p.week_xp : 0), '', true],
   ['week_workouts', 'Treinos sem.', (p) => (isThisWeek(p) ? p.week_workouts : 0), '', true],
   ['week_volume', 'Volume sem.', (p) => (isThisWeek(p) ? p.week_volume : 0), ' kg', true],
@@ -377,11 +377,11 @@ export function openProfile(userId) {
 }
 
 const DUEL = [
-  ['week_xp', 'Pressão na semana', true],
+  ['week_xp', 'Pontos na semana', true],
   ['week_workouts', 'Treinos na semana', true],
   ['week_volume', 'Volume na semana (kg)', true],
   ['week_km', 'Km na semana', true],
-  ['xp', 'Pressão total'],
+  ['xp', 'Pontos no total'],
   ['streak', 'Sequência atual'],
   ['prs', 'Recordes (PRs)'],
   ['volume_kg', 'Volume total (kg)'],
@@ -426,7 +426,7 @@ function ProfileSheet({ userId, close }) {
           </div>
         </div>
         <div class="grid-4">
-          <${Stat} v=${num(p.xp)} l="Pressão" />
+          <${Stat} v=${num(p.xp)} l="Pontos" />
           <${Stat} v=${p.streak} unit="d" l="Sequência" />
           <${Stat} v=${p.workouts} l="Treinos" />
           <${Stat} v=${p.prs} l="PRs" />

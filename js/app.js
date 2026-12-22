@@ -5,7 +5,7 @@ import { cloudEnabled, useAuth } from './cloud.js';
 import { AuthView, Splash } from './views/auth.js';
 import { computeGame } from './game.js';
 import { Icon, toast } from './ui.js';
-import { CoreBadge } from './views/core.js';
+import { Emblem } from './views/emblem.js';
 import { dateKey } from './util.js';
 import { go } from './nav.js';
 import { Onboarding } from './views/onboarding.js';
@@ -55,7 +55,7 @@ function useTheme(theme) {
   }, [theme]);
 }
 
-// Novo nível e novas marcas. Só grava o nível alcançado logo depois de uma alteração feita aqui:
+// Novo nível e novos troféus. Só grava o nível alcançado logo depois de uma alteração feita aqui:
 // gravar ao abrir o app poderia sobrescrever, na nuvem, dados mais novos de outro aparelho.
 function useProgressFeedback(s, game) {
   const prev = useRef(null);
@@ -67,7 +67,7 @@ function useProgressFeedback(s, game) {
     const lv = game.level.level;
     if (lv > (s.density?.level ?? 0)) update((st) => { st.density = { level: lv, at: dateKey() }; });
     if (lv > p.level) openLevelUp(lv);
-    game.achievements.filter((a) => a.unlocked && !p.ach.includes(a.id)).slice(0, 2).forEach((a, i) => setTimeout(() => toast(`Nova marca: ${a.name}`, 'xp'), 300 + i * 500));
+    game.achievements.filter((a) => a.unlocked && !p.ach.includes(a.id)).slice(0, 2).forEach((a, i) => setTimeout(() => toast(`Troféu: ${a.name}`, 'xp'), 300 + i * 500));
   }, [game]);
 }
 
@@ -94,7 +94,7 @@ function TopBar({ game }) {
         </button>
         <div class="spacer"></div>
         ${!online && html`<span class="net-chip" title="Sem internet: tudo continua salvo no aparelho e sincroniza depois">OFFLINE</span>`}
-        <button class="lvl-chip" onClick=${() => go('jornada')} aria-label=${`Nível ${lv.level}, ${lv.name}`}><${CoreBadge} level=${lv.level} size=${20} /><span class="lv">${lv.name}</span></button>
+        <button class="lvl-chip" onClick=${() => go('jornada')} aria-label=${`Nível ${lv.level}, ${lv.name}`}><${Emblem} level=${lv.level} size=${20} /><span class="lv">${lv.name}</span></button>
         <button class="icon-btn" onClick=${() => go('config')} aria-label="Configurações"><${Icon} name="gear" /></button>
       </div>
     </header>

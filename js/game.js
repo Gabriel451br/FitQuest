@@ -1,6 +1,6 @@
-// Pontos ("pressão"), nível, semanas e marcas, sempre derivados dos registros: editar ou apagar
+// Pontos, nível, semanas e troféus, sempre derivados dos registros: editar ou apagar
 // algo recalcula tudo. Só pontua o que é resultado ou semana cumprida, nunca tarefa avulsa.
-import { POINTS, pillarReport, densityLevel, gradePoints, contractStatus } from './density.js';
+import { POINTS, pillarReport, athleteLevel, gradePoints, contractStatus } from './levels.js';
 import { strengthReport, measureReport, assessmentsAsc, compareAssessments } from './physique.js';
 import { sumMacros } from './foods.js';
 import { targets, targetsFor, finishedSessions, MEALS } from './selectors.js';
@@ -65,7 +65,7 @@ export function weekStatus(s, anyDay, days, today = '9999') {
   };
 }
 
-// --- Marcas ---------------------------------------------------------------------------
+// --- Troféus ---------------------------------------------------------------------------
 // Resultados que ficam registrados para sempre no perfil. pillar agrupa na tela.
 
 const x1 = (x, k, n) => (x.ratio[k] ?? 0) >= n;
@@ -99,7 +99,7 @@ export const ACHIEVEMENTS = [
   { id: 'r10', pillar: 'cardio', icon: '10K', name: '10 km', desc: 'Corra 10 km numa atividade', test: (x) => x.longestRun >= 10 },
   { id: 'r21', pillar: 'cardio', icon: '21K', name: 'Meia maratona', desc: 'Corra 21,1 km numa atividade', test: (x) => x.longestRun >= 21.0975 },
   { id: 'k100', pillar: 'cardio', icon: '100K', name: '100 km', desc: 'Somando corrida, bike e outras', test: (x) => x.cardioKm >= 100 },
-  { id: 'c3', pillar: 'contratos', icon: '3', name: 'Palavra cumprida', desc: '3 contratos cumpridos', test: (x) => x.contracts >= 3 },
+  { id: 'c3', pillar: 'contratos', icon: '3', name: 'Palavra cumprida', desc: '3 desafios cumpridos', test: (x) => x.contracts >= 3 },
 ];
 
 // --- Agregado -----------------------------------------------------------------------
@@ -169,17 +169,17 @@ export function computeGame(s, today = dateKey()) {
   let lastA = null;
   for (const a of assessmentsAsc(s)) if (a.date <= today && (!lastA || diffDays(a.date, lastA) >= POINTS.assessmentGap)) { add(a.date, POINTS.assessment, 'Avaliação física', 'medidas'); lastA = a.date; }
   for (const g of s.goals) if (g.completedAt && g.type !== 'custom') add(dateKey(new Date(g.completedAt)), POINTS.goal, 'Meta batida', 'forma');
-  for (const c of s.contractsDone ?? []) add(c.date, c.pts, `Contrato: ${c.label}`, c.pillar);
+  for (const c of s.contractsDone ?? []) add(c.date, c.pts, `Desafio: ${c.label}`, c.pillar);
   events.push(...gradePoints(s));
   events.sort((a, b) => b.date.localeCompare(a.date));
   const totalXp = events.reduce((a, e) => a + e.pts, 0);
   const xpByDay = {};
   for (const e of events) xpByDay[e.date] = (xpByDay[e.date] ?? 0) + e.pts;
 
-  const level = densityLevel(totalXp, pillars, s.density?.level);
+  const level = athleteLevel(totalXp, pillars, s.density?.level, s.profile?.sex);
   const contract = s.contract ? contractStatus(s, s.contract, { days, weeks }, today) : null;
 
-  // Fatos para as marcas
+  // Fatos para os troféus
   const fs = finishedSessions(s);
   const str = strengthReport(s);
   const rep = measureReport(s);

@@ -14,7 +14,7 @@ import { sgn } from './musclemap.js';
 import { InsightList } from './evolution.js';
 import { openAssessment } from './assessment.js';
 import { goalProgress, openGoalForm } from './goals.js';
-import { CoreBadge } from './core.js';
+import { Emblem } from './emblem.js';
 import { weekDays, weekStart, weekdayShort, fmtDate, num } from '../util.js';
 import { go } from '../nav.js';
 
@@ -62,8 +62,8 @@ export function TodayView({ s, game, today }) {
       <${GoalLine} s=${s} />
 
       <button class="hm-level" onClick=${() => go('jornada')}>
-        <${CoreBadge} level=${lv.level} size=${34} />
-        <span class="grow"><b>${lv.name}</b><small>${lv.next ? (lv.missing === 1 ? `Falta 1 requisito para ${lv.next.name}` : `Faltam ${lv.missing} requisitos para ${lv.next.name}`) : 'Densidade máxima'}</small></span>
+        <${Emblem} level=${lv.level} size=${34} />
+        <span class="grow"><b>${lv.name}</b><small>${lv.next ? (lv.missing === 1 ? `Falta 1 requisito para ${lv.next.name}` : `Faltam ${lv.missing} requisitos para ${lv.next.name}`) : 'Topo do ranking'}</small></span>
         <${Icon} name="chev" size="16" />
       </button>
     </div>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { densityLevel, LEVELS, levelByName, startContract, contractStatus } from '../js/density.js';
+import { athleteLevel, LEVELS, levelByName, startContract, contractStatus } from '../js/levels.js';
 import { computeGame } from '../js/game.js';
 import { emptyState } from '../js/selectors.js';
 import { addDays, dateKey, weekStart } from '../js/util.js';
@@ -27,27 +27,29 @@ test('requisitos e pontos crescem de nível em nível', () => {
 });
 
 test('só pontos ou só resultado não sobem de nível', () => {
-  assert.equal(densityLevel(999999, full(0)).level, 1);
-  assert.equal(densityLevel(0, full(5)).level, 1);
-  assert.equal(densityLevel(999999, full(5)).name, 'Nêutron');
-  const L = densityLevel(999999, { ...full(5), forca: { score: 1.5, hint: '' } });
-  assert.equal(L.name, 'Granito');
+  assert.equal(athleteLevel(999999, full(0)).level, 1);
+  assert.equal(athleteLevel(0, full(5)).level, 1);
+  assert.equal(athleteLevel(999999, full(5)).name, 'Lenda');
+  const L = athleteLevel(999999, { ...full(5), forca: { score: 1.5, hint: '' } });
+  assert.equal(L.name, 'Competidor');
   assert.deepEqual(L.reqs.filter((r) => !r.ok).map((r) => r.key), ['forca']);
 });
 
 test('nível alcançado não cai', () => {
-  assert.equal(densityLevel(0, full(0), 5).name, 'Ferro');
+  assert.equal(athleteLevel(0, full(0), 5).name, 'Gladiador');
   assert.equal(levelByName('Faixa Azul'), null);
   assert.equal(levelByName('Titânio').level, 4);
+  assert.equal(levelByName('Campeã').level, 7);
+  assert.equal(athleteLevel(0, full(0), 7, 'F').name, 'Campeã');
 });
 
-test('constância sem força para no nível baixo; força muda o teto', () => {
+test('disciplina sem força para no nível baixo; força muda o teto', () => {
   const weak = computeGame(lifter([40, 30, 50], 30), today);
   assert.equal(weak.pillars.constancia.score, 5);
   assert.ok(weak.totalXp > 2500);
-  assert.equal(weak.level.name, 'Concreto');
+  assert.equal(weak.level.name, 'Desafiante');
   const strong = computeGame(lifter([140, 100, 170], 30), today);
-  assert.equal(strong.level.name, 'Granito');
+  assert.equal(strong.level.name, 'Competidor');
   assert.ok(strong.level.reqs.some((r) => r.key === 'forma' && !r.ok));
 });
 
@@ -79,7 +81,7 @@ test('semana de dieta exige registro, calorias e proteína', () => {
   assert.equal(computeGame(few, today).weeks[ws].dietOk, false);
 });
 
-test('contrato de força parte do 1RM atual e só conta depois de assinado', () => {
+test('desafio de força parte do 1RM atual e só conta depois de assinado', () => {
   const s = lifter([100, 80, 120], 6);
   const c = startContract(s, 'forca', today, 'agachamento');
   assert.ok(c.target > c.base * 1.049);

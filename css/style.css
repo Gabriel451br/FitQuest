@@ -206,6 +206,7 @@ hr.rule { border: 0; border-top: var(--bw) solid var(--line); margin: 4px 0; }
 .btn:disabled { opacity: 0.4; pointer-events: none; }
 .btn svg { width: 18px; height: 18px; }
 .link-btn { background: none; border: 0; padding: 0; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.auth-forgot { align-self: center; padding: 8px 0; }
 
 /* ---------- Form ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

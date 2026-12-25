@@ -1,8 +1,8 @@
 // Shell do app: roteamento por hash, barra superior, navegação e aviso de novo nível.
 import { html, render, useEffect, useRef, useState } from './lib.js';
 import { useStore, getState, epochOf, update } from './store.js';
-import { cloudEnabled, useAuth } from './cloud.js';
-import { AuthView, Splash } from './views/auth.js';
+import { cloudEnabled, useAuth, useRecovery } from './cloud.js';
+import { AuthView, NewPasswordView, Splash } from './views/auth.js';
 import { computeGame } from './game.js';
 import { Icon, toast } from './ui.js';
 import { Emblem } from './views/emblem.js';
@@ -126,6 +126,7 @@ function Nav({ route }) {
 
 function App() {
   const auth = useAuth();
+  const recovery = useRecovery();
   const s = useStore();
   const { route, params } = useRoute();
   useTheme(s.settings.theme);
@@ -142,6 +143,7 @@ function App() {
 
   if (cloudEnabled && !auth.ready) return html`<${Splash} />`;
   if (cloudEnabled && !auth.user) return html`<${AuthView} />`;
+  if (recovery) return html`<${NewPasswordView} />`;
   if (!s.profile) return html`<${Onboarding} />`;
 
   let view;

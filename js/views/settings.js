@@ -6,7 +6,7 @@ import { Field, NumInput, Seg, Check, toast, confirmDialog } from '../ui.js';
 import { lockPermission, enableLockScreen } from '../lockscreen.js';
 import { go } from '../nav.js';
 import { dateKey } from '../util.js';
-import { cloudEnabled, useAuth, useSync, signOut, syncNow } from '../cloud.js';
+import { cloudEnabled, useAuth, useSync, signOut, syncNow, requestPasswordReset } from '../cloud.js';
 
 export function SettingsView({ s }) {
   const p = s.profile;
@@ -145,6 +145,15 @@ function AccountCard() {
     await signOut();
     go('hoje');
   };
+  const resetPassword = async () => {
+    if (!(await confirmDialog(`Enviar um link para redefinir a senha para ${u.email}?`, { ok: 'Enviar', danger: false }))) return;
+    try {
+      await requestPasswordReset(u.email);
+      toast('Link enviado. Confira seu e-mail');
+    } catch (err) {
+      toast(err.message);
+    }
+  };
   return html`
     <section class="card stack-sm">
       <div class="row-sb"><h3 class="up">Conta</h3><span class=${`tag ${cls}`}>${label}</span></div>
@@ -158,6 +167,7 @@ function AccountCard() {
         <button class="btn" onClick=${() => syncNow()}>Sincronizar</button>
         <button class="btn dark" onClick=${logout}>Sair</button>
       </div>
+      <button class="btn block" onClick=${resetPassword}>Redefinir senha</button>
       <p class="tiny muted">Tudo é salvo no aparelho na hora e enviado à nuvem em seguida. Sem internet, o envio acontece quando a conexão voltar.</p>
     </section>
   `;

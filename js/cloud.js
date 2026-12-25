@@ -15,11 +15,25 @@ export const sb = cloudEnabled
     })
   : null;
 
+// Endereço para onde os links dos e-mails voltam. Precisa estar em Authentication → URL Configuration
+// no Supabase; fora da lista, o link cai na Site URL do projeto.
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
+// Link de e-mail vencido ou já usado: o Supabase volta com #error=…&error_code=….
+function readLinkError() {
+  const q = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+  if (!q.get('error') && !q.get('error_code')) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return 'Esse link venceu ou já foi usado. Peça um novo em “Esqueci minha senha”.';
+}
+export const linkError = cloudEnabled ? readLinkError() : null;
+
 export const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
 // --- Estado observável (auth + sync) -------------------------------------------------
 
 let auth = { ready: !cloudEnabled, user: null };
+let recovery = false; // abriu o app pelo link de redefinir senha
 let sync = { status: 'idle', at: null, error: null };
 const listeners = new Set();
 const notify = () => listeners.forEach((f) => f());
@@ -36,6 +50,7 @@ function useObservable(get) {
 }
 
 export const useAuth = () => useObservable(() => auth);
+export const useRecovery = () => useObservable(() => recovery);
 export const useSync = () => useObservable(() => sync);
 
 // Avisados após cada sincronização bem-sucedida (ex.: publicar resumo social).
@@ -60,7 +75,9 @@ function friendly(error) {
   if (m.includes('email not confirmed')) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
   if (m.includes('already registered') || m.includes('already been registered')) return 'Este e-mail já tem conta. Faça login.';
   if (m.includes('password') && m.includes('6')) return 'A senha precisa ter pelo menos 6 caracteres.';
-  if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Aguarde um pouco e tente de novo.';
+  if (m.includes('should be different')) return 'A nova senha precisa ser diferente da atual.';
+  if (m.includes('session missing') || m.includes('session_not_found')) return 'O link venceu. Peça um novo em “Esqueci minha senha”.';
+  if (m.includes('security purposes') || m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Aguarde um pouco e tente de novo.';
   if (m.includes('invalid') && m.includes('email')) return 'E-mail inválido.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com o servidor. Verifique a internet.';
   if (m.includes('function') && m.includes('does not exist')) return 'Banco ainda não configurado (rode supabase/schema.sql).';
@@ -78,7 +95,7 @@ export async function signUp({ username, email, password }) {
   const { data: free, error: e1 } = await sb.rpc('username_available', { p_username: username });
   if (e1) throw new Error(friendly(e1));
   if (!free) throw new Error('Esse nome de usuário já está em uso.');
-  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
+  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: appUrl() } });
   if (error) throw new Error(friendly(error));
   // identities vazio = e-mail já cadastrado (Supabase não revela por segurança)
   if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
@@ -99,6 +116,32 @@ export async function signIn({ username, password }) {
   }
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw new Error(friendly(error));
+}
+
+// Envia o link de redefinição. Aceita usuário ou e-mail e não revela se a conta existe.
+export async function requestPasswordReset(login) {
+  login = login.trim();
+  if (!login) throw new Error('Preencha seu usuário ou e-mail.');
+  let email = login.toLowerCase();
+  if (!login.includes('@')) {
+    const { data, error } = await sb.rpc('email_for_username', { p_username: login });
+    if (error) throw new Error(friendly(error));
+    if (!data) return;
+    email = data;
+  }
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+  if (error) throw new Error(friendly(error));
+}
+
+export async function setNewPassword(password) {
+  if (password.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) throw new Error(friendly(error));
+}
+
+export function endRecovery() {
+  recovery = false;
+  notify();
 }
 
 export async function signOut() {
@@ -263,7 +306,11 @@ function onUser(u) {
 if (cloudEnabled) {
   // getSession lê a sessão salva no aparelho (funciona offline)
   sb.auth.getSession().then(({ data }) => onUser(data.session?.user ?? null)).catch(() => onUser(null));
-  sb.auth.onAuthStateChange((_event, session) => onUser(session?.user ?? null));
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') recovery = true;
+    if (event === 'SIGNED_OUT') recovery = false;
+    onUser(session?.user ?? null);
+  });
 }
 
 export const currentUserId = () => auth.user?.id ?? null;

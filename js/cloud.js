@@ -77,6 +77,7 @@ function friendly(error) {
   if (m.includes('password') && m.includes('6')) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (m.includes('should be different')) return 'A nova senha precisa ser diferente da atual.';
   if (m.includes('session missing') || m.includes('session_not_found')) return 'O link venceu. Peça um novo em “Esqueci minha senha”.';
+  if (m.includes('email rate limit')) return 'O servidor atingiu o limite de e-mails por hora. Sua senha não foi bloqueada: tente de novo em até 1 hora.';
   if (m.includes('security purposes') || m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Aguarde um pouco e tente de novo.';
   if (m.includes('invalid') && m.includes('email')) return 'E-mail inválido.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com o servidor. Verifique a internet.';

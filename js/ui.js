@@ -142,22 +142,25 @@ export function choiceDialog(title, message, options) {
 let toastHost = null;
 let toasts = [];
 
-export function toast(msg, kind = '') {
+// action: { label, run } mostra um botão (ex.: Desfazer) e segura o aviso por mais tempo.
+export function toast(msg, kind = '', action = null) {
   if (!toastHost) {
     toastHost = document.createElement('div');
     document.body.appendChild(toastHost);
   }
   const id = Math.random();
-  toasts = [...toasts, { id, msg, kind }].slice(-3);
+  toasts = [...toasts, { id, msg, kind, action }].slice(-3);
   drawToasts();
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id);
-    drawToasts();
-  }, 2600);
+  setTimeout(() => dropToast(id), action ? 5000 : 2600);
+}
+
+function dropToast(id) {
+  toasts = toasts.filter((t) => t.id !== id);
+  drawToasts();
 }
 
 function drawToasts() {
-  render(html`<div class="toast-wrap" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${`toast ${t.kind}`}>${t.msg}</div>`)}</div>`, toastHost);
+  render(html`<div class="toast-wrap" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${`toast ${t.kind}`}>${t.msg}${t.action && html`<button onClick=${() => { t.action.run(); dropToast(t.id); }}>${t.action.label}</button>`}</div>`)}</div>`, toastHost);
 }
 
 // --- Form ---------------------------------------------------------------------

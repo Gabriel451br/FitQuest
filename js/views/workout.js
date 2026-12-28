@@ -18,6 +18,7 @@ import { openExercise } from './progress.js';
 import '../lockscreen.js';
 import { go } from '../nav.js';
 import { alarm, prime, keepAwake } from '../sound.js';
+import { SwipeRows } from '../swipe.js';
 import { num, fmtDate } from '../util.js';
 
 // --- Descanso (sobrevive a recarregar/fechar o app) ---------------------------------------
@@ -41,6 +42,33 @@ export function patchSession(id, fn) {
 }
 
 export const newSet = (extra = {}) => ({ kg: null, reps: null, rpe: null, pct: null, done: false, kind: 'work', ...extra });
+
+// Remove a série j e oferece desfazer (é fácil arrastar sem querer).
+function removeSet(sesId, idx, j) {
+  const ex = getState().sessions.find((x) => x.id === sesId)?.exercises[idx];
+  const gone = ex?.sets[j];
+  if (!gone) return;
+  patchSession(sesId, (x) => x.exercises[idx].sets.splice(j, 1));
+  toast('Série removida', '', {
+    label: 'Desfazer',
+    run: () => patchSession(sesId, (x) => {
+      const e = x.exercises[idx];
+      if (e?.exId === ex.exId) e.sets.splice(j, 0, structuredClone(gone));
+    }),
+  });
+}
+
+// Repete a série j logo abaixo dela, com os mesmos valores e ainda por fazer.
+function repeatSet(sesId, idx, j) {
+  patchSession(sesId, (x) => {
+    const sets = x.exercises[idx].sets;
+    sets.splice(j + 1, 0, { ...structuredClone(sets[j]), done: false, auto: { kg: true, reps: true, rpe: true, pct: true } });
+  });
+}
+
+const SWIPE_KEY = 'fitquest.swipeTip';
+const swipeKnown = () => { try { return !!localStorage.getItem(SWIPE_KEY); } catch { return false; } };
+const learnSwipe = () => { try { localStorage.setItem(SWIPE_KEY, '1'); } catch { /* ignore */ } };
 
 // Diretriz da semana do programa para a sessão (RPE alvo, deload, texto).
 export function sessionGuide(s, ses) {
@@ -296,6 +324,9 @@ function ExerciseCard({ s, ses, ex, idx, guide, prs }) {
         <button class=${`tw-ex-cue ${cueOpen ? 'open' : ''}`} onClick=${() => setCueOpen(!cueOpen)}>
           ${ex.note ? html`<b>Obs:</b> ${ex.note}${cue ? ' · ' : ''}` : ''}${cue}
         </button>`}
+      <${SwipeRows} left="Remover" right="+ Série"
+        onLeft=${(j) => { learnSwipe(); removeSet(ses.id, idx, j); }}
+        onRight=${(j) => { learnSwipe(); repeatSet(ses.id, idx, j); }}>
       <table class="tw-sets">
         <thead><tr>
           <th>Série</th><th class="prev">Anterior</th><th>${ex.prog === 'cali' ? '+Kg' : 'Kg'}</th><th>${/\ds$/.test(String(ex.target ?? '')) ? 'Seg' : 'Reps'}</th>
@@ -312,7 +343,7 @@ function ExerciseCard({ s, ses, ex, idx, guide, prs }) {
             const isPr = !!prs?.[j];
             const a = st.auto || {};
             return html`
-              <tr class=${`${st.done ? 'done' : ''} ${warm ? 'warm' : ''}`} key=${j}>
+              <tr class=${`${st.done ? 'done' : ''} ${warm ? 'warm' : ''}`} key=${j} data-row=${j}>
                 <td><button class=${`tw-setn ${KIND_CLASS[kind] ?? ''}`} title=${SET_KINDS[kind].label} onClick=${() => openSetKind(ses, idx, j, st)}>${SET_KINDS[kind].short || workN}</button></td>
                 <td class="prev">${isPr ? html`<span class="tw-pr">PR</span>` : prev ? `${num(prev.kg, 1)}×${prev.reps}` : '—'}</td>
                 <td><${NumField} class=${`tw-in ${a.kg ? 'auto' : ''}`} placeholder=${prev ? num(prev.kg, 1) : (!warm && sug?.kg) || ''} value=${st.kg} onValue=${(v) => patchSet(j, 'kg', v)} aria-label="Carga" /></td>
@@ -325,10 +356,15 @@ function ExerciseCard({ s, ses, ex, idx, guide, prs }) {
           })}
         </tbody>
       </table>
+      <//>
+      ${idx === 0 && ex.sets.length > 0 && !swipeKnown() && html`<p class="tw-tip">Arraste a série: ← remove · adiciona →</p>`}
+      <div class="tw-setbtns">
+      <button class="tw-addset" disabled=${!ex.sets.length} onClick=${() => removeSet(ses.id, idx, ex.sets.length - 1)} aria-label="Remover a última série"><b aria-hidden="true">−</b>Série</button>
       <button class="tw-addset" onClick=${() => patchEx((e) => {
         const l = [...e.sets].reverse().find((y) => !isWarmup(y)) ?? e.sets[e.sets.length - 1];
         e.sets.push(newSet({ kg: l?.kg ?? null, reps: l?.reps ?? null, rpe: l?.rpe ?? null, pct: l?.pct ?? null, auto: { kg: true, reps: true, rpe: true, pct: true } }));
       })}><${Icon} name="plus" size="16" />Série</button>
+      </div>
     </div>
   `;
 }
@@ -347,7 +383,7 @@ function openSetKind(ses, idx, j, st) {
             ${setKind(st) === k && html`<${Icon} name="check" />`}
           </button>
         `)}
-        <button class="li btnlike" onClick=${() => { patchSession(ses.id, (x) => x.exercises[idx].sets.splice(j, 1)); close(); }}>
+        <button class="li btnlike" onClick=${() => { removeSet(ses.id, idx, j); close(); }}>
           <${Icon} name="trash" /><span class="t danger">Remover esta série</span>
         </button>
       </div>

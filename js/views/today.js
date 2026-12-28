@@ -15,6 +15,7 @@ import { InsightList } from './evolution.js';
 import { openAssessment } from './assessment.js';
 import { goalProgress, openGoalForm } from './goals.js';
 import { Emblem } from './emblem.js';
+import { Spark } from '../charts.js';
 import { weekDays, weekStart, weekdayShort, fmtDate, num } from '../util.js';
 import { go } from '../nav.js';
 
@@ -72,15 +73,12 @@ export function TodayView({ s, game, today }) {
 
 function Project({ s, r, today }) {
   const tr = weightTrend(s.weights, today).slice(-28);
-  const ys = tr.map((x) => x.trend);
-  const lo = Math.min(...ys); const hi = Math.max(...ys);
-  const line = tr.length > 6 ? tr.map((x, i) => `${i ? 'L' : 'M'}${((i / (tr.length - 1)) * 100).toFixed(1)},${(28 - ((x.trend - lo) / (hi - lo || 1)) * 24).toFixed(1)}`).join('') : null;
   return html`
     <section class="card hm-proj">
       <div class="card-title"><h3>Projeto: ${GOALS[r.goal]?.label?.toLowerCase()}</h3><span class=${`ev-status s-${r.status.key}`}>${r.status.label}</span></div>
       <div class="hm-weight">
         <button onClick=${() => openWeighIn(today)}><small>Peso (tendência)</small><b>${num(tr[tr.length - 1]?.trend ?? latestWeight(s), 1)}<i> kg</i></b><span>${s.weights.some((w) => w.date === today) ? 'Pesado hoje' : 'Registrar peso'}</span></button>
-        ${line && html`<svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path d=${line} /></svg>`}
+        ${tr.length > 6 && html`<${Spark} points=${tr.map((x) => ({ date: x.date, y: x.trend }))} unit=" kg" />`}
       </div>
       <div class="ev-nums">
         <div><small>Ritmo</small><b>${r.weight?.enough ? sgn(r.weight.now, 2) : '—'}</b><span>kg/sem</span></div>

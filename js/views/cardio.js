@@ -710,7 +710,7 @@ function CardioProgress({ s, type, today }) {
   const bars = weeks.map((ws) => {
     const w = cardioWeek(s, type, ws);
     const d = parseKey(ws);
-    return { label: `${d.getDate()}/${d.getMonth() + 1}`, value: usesDist ? (a.meters ? w.km * 1000 : w.km) : w.sec / 60, hi: ws === ws0 };
+    return { label: `${d.getDate()}/${d.getMonth() + 1}`, title: `Semana de ${d.getDate()}/${d.getMonth() + 1}`, value: usesDist ? (a.meters ? w.km * 1000 : w.km) : w.sec / 60, hi: ws === ws0 };
   });
   const ratePts = list
     .filter((x) => x.cardio?.distance >= (a.minPrKm ?? 1) && x.cardio?.duration)
@@ -725,12 +725,13 @@ function CardioProgress({ s, type, today }) {
     <div class="stack">
       <div class="card">
         <div class="card-title"><h3 class="up">${usesDist ? `Distância por semana (${distUnit(type)})` : 'Minutos por semana'}</h3></div>
-        <${BarChart} bars=${bars} unit=${usesDist ? ` ${distUnit(type)}` : ' min'} />
+        <${BarChart} bars=${bars} unit=${usesDist ? ` ${distUnit(type)}` : ' min'} decimals=${usesDist && !a.meters ? 1 : 0} />
       </div>
       ${a.rate && html`
         <div class="card">
           <div class="card-title"><h3 class="up">${a.rate === 'speed' ? 'Velocidade média (km/h)' : a.rate === 'pace100' ? 'Pace (min/100 m)' : 'Pace (min/km)'}</h3></div>
-          <${LineChart} points=${ratePts} unit=${a.rate === 'speed' ? ' km/h' : ' min'} decimals=${1} />
+          <${LineChart} points=${ratePts} unit=${a.rate === 'speed' ? ' km/h' : ' min'} decimals=${1}
+            format=${a.rate === 'speed' ? null : (v) => `${fmtDuration(Math.round(v * 60))} ${a.rate === 'pace100' ? '/100 m' : '/km'}`} />
           ${a.rate !== 'speed' && ratePts.length >= 2 && html`<p class="tiny muted" style="margin-top:6px">Quanto mais baixo, mais rápido.</p>`}
         </div>
       `}

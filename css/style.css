@@ -334,6 +334,19 @@ select.input {
 .chart .barr { fill: var(--ink); }
 .chart .barr.hi { fill: var(--accent); stroke: var(--line); stroke-width: 1.5; }
 .chart .band { fill: var(--accent); opacity: 0.25; }
+.plot { position: relative; touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.plot:focus { outline: none; }
+.plot:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+.plot-line { position: absolute; top: 0; bottom: 14%; width: 0; border-left: 1.5px solid var(--ink); opacity: .5; pointer-events: none; }
+.plot-dot { position: absolute; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--accent); border: 2.5px solid var(--ink); pointer-events: none; }
+.plot-dot[class*=" t-"] { background: var(--t); }
+.plot-tip em[class^="t-"]::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--t); }
+.plot-tip { display: none; }
+.plot-tip.on { display: flex; flex-direction: column; gap: 1px; position: absolute; top: 0; z-index: 3; padding: 6px 10px; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: 13px; line-height: 1.35; white-space: nowrap; pointer-events: none; }
+.plot-tip small { font-size: 11px; opacity: .75; }
+.plot-tip span { display: flex; justify-content: space-between; gap: 12px; }
+.plot-tip em { font-style: normal; }
+.plot-tip b { font-family: var(--mono); font-weight: 700; }
 .empty-chart { border: var(--bw) dashed var(--ink-2); padding: 24px; text-align: center; color: var(--ink-2); font-size: 13px; }
 
 /* Anel de macros */
@@ -1381,7 +1394,8 @@ h2.tw-title button { all: unset; cursor: text; }
 .mc-now { color: var(--ink); font-weight: 700; }
 .mc-chart { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--hair-2); }
 .mc-svg { width: 100%; height: 120px; display: block; }
-.mc-bar { cursor: pointer; opacity: 0.9; }
+.mc-hit { fill: transparent; cursor: pointer; }
+.mc-bar { opacity: 0.9; }
 .mc-bar.sel { opacity: 1; stroke: var(--ink); stroke-width: 0.12; }
 .mc-cur { fill: var(--ink); opacity: 0.08; }
 .mc-int { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
@@ -1700,6 +1714,7 @@ h2.tw-title button { all: unset; cursor: text; }
 .lvl-chip { cursor: pointer; }
 .lvl-chip .lv { font-family: var(--font); font-size: 13px; font-weight: 700; text-transform: none; letter-spacing: 0; }
 .lv-tag { display: inline-flex; align-items: center; gap: 5px; }
+.radar-plot { max-width: 400px; margin: 0 auto; }
 .radar { display: block; width: 100%; max-width: 400px; margin: 4px auto 0; }
 .radar text { font-size: 12px; font-weight: 600; fill: var(--ink); }
 .radar .rs { font-family: var(--mono); font-size: 12px; fill: var(--ink-2); }
@@ -1781,11 +1796,14 @@ h2.tw-title button { all: unset; cursor: text; }
 .ev-status.s-ajustar { background: #ff7a45; color: #0b0b0b; }
 .hm-weight { display: flex; align-items: center; gap: 18px; }
 .hm-weight button { flex: none; display: flex; flex-direction: column; align-items: flex-start; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; }
-.hm-weight small { font-size: 12.5px; color: var(--ink-2); }
-.hm-weight b { font-family: var(--mono); font-size: 32px; line-height: 1.15; }
-.hm-weight b i { font-style: normal; font-size: 14px; font-weight: 500; }
-.hm-weight span { font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.hm-weight svg { flex: 1; min-width: 0; height: 56px; }
+.hm-weight button small { font-size: 12.5px; color: var(--ink-2); }
+.hm-weight button b { font-family: var(--mono); font-size: 32px; line-height: 1.15; }
+.hm-weight button b i { font-style: normal; font-size: 14px; font-weight: 500; }
+.hm-weight button span { font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.hm-weight .spark { flex: 1; min-width: 0; }
+.hm-weight .spark svg { display: block; width: 100%; height: 56px; }
+.hm-weight .spark .plot-line { bottom: 0; }
+.hm-weight .plot-tip.on { top: auto; bottom: 100%; margin-bottom: -6px; }
 .hm-weight path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .hm-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .hm-week div { display: flex; flex-direction: column; align-items: center; gap: 6px; }

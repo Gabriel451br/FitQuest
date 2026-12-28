@@ -327,8 +327,9 @@ function Chart({ macro, today, sel, setSel }) {
     <div class="mc-chart">
       <svg viewBox=${`0 0 ${n} 100`} preserveAspectRatio="none" class="mc-svg" role="img" aria-label="Carga semanal do plano: barras = volume, linha = intensidade">
         ${cur >= 0 && html`<rect x=${cur} y="0" width="1" height="100" class="mc-cur" />`}
-        ${ws.map((x) => html`<rect key=${x.index} x=${x.index + 0.14} width="0.72" y=${100 - x.volume * 78} height=${x.volume * 78} fill=${MICROS[x.micro].color} class=${`mc-bar ${pick?.index === x.index ? 'sel' : ''}`} onClick=${() => setSel(x.index)} />`)}
+        ${ws.map((x) => html`<rect key=${x.index} x=${x.index + 0.14} width="0.72" y=${100 - x.volume * 78} height=${x.volume * 78} fill=${MICROS[x.micro].color} class=${`mc-bar ${pick?.index === x.index ? 'sel' : ''}`} />`)}
         <polyline points=${pts} class="mc-int" vector-effect="non-scaling-stroke" />
+        ${ws.map((x) => html`<rect key=${'h' + x.index} x=${x.index} y="0" width="1" height="100" class="mc-hit" onClick=${() => setSel(x.index)} />`)}
       </svg>
       <div class="mc-axis"><span>${fmtDate(macro.start)}</span>${macro.event && html`<span>🏁 ${fmtDate(macro.event.date)}</span>`}<span>${fmtDate(endDate(macro))}</span></div>
       ${band('meso', 'Meso', (x) => x.mesoIndex)}
@@ -338,6 +339,7 @@ function Chart({ macro, today, sel, setSel }) {
         <div class="mc-pick" style=${`--mc:${MICROS[pick.micro].color}`}>
           <b>Semana ${pick.n} · ${fmtDate(pick.start)}</b>
           <span>${pick.meso.code} · ${MICROS[pick.micro].label} · ${pick.objective}${pick.diet ? ` · ${DIETS[pick.diet].label}` : ''}</span>
+          <span>Volume <b>${Math.round(pick.volume * 100)}%</b> · Intensidade <b>${Math.round(pick.intensity * 100)}%</b></span>
           <small>${MICROS[pick.micro].text}</small>
         </div>`}
     </div>`;

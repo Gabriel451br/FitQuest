@@ -1,6 +1,7 @@
 // Emblema do nível (escudo esportivo) e o radar dos pilares.
 import { html } from '../lib.js';
 import { levelAt, levelByName, PILLARS } from '../levels.js';
+import { Plot } from '../charts.js';
 import { num } from '../util.js';
 
 const SHIELD = 'M50 8 L84 19 V50 C84 71 69 85 50 93 C31 85 16 71 16 50 V19 Z';
@@ -47,10 +48,15 @@ export function Radar({ pillars, need = {} }) {
   const pt = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / KEYS.length; return [cx + Math.cos(a) * R * (v / 5), cy + Math.sin(a) * R * (v / 5)]; };
   const poly = (f) => KEYS.map((k, i) => pt(i, f(k)).map((v) => v.toFixed(1)).join(',')).join(' ');
   const hasNeed = Object.keys(need).length > 0;
-  return html`<svg class="radar" viewBox="-24 0 368 236" role="img" aria-label=${KEYS.map((k) => `${PILLARS[k].label} ${num(pillars[k].score, 1)} de 5`).join(', ')}>
+  const pc = ([x, y]) => ({ x: ((x + 24) / 368) * 100, y: (y / 236) * 100 });
+  const pts = KEYS.map((k, i) => {
+    const dot = pc(pt(i, Math.max(0.12, pillars[k].score)));
+    return { x: dot.x, hit: pc(pt(i, 5)), title: PILLARS[k].label, dots: [dot], rows: [['Nota', `${num(pillars[k].score, 1)} de 5`], ...(need[k] ? [['Próximo nível', num(need[k], 1)]] : [])] };
+  });
+  return html`<${Plot} cls="radar-plot" guide=${false} pts=${pts}><svg class="radar" viewBox="-24 0 368 236" role="img" aria-label=${KEYS.map((k) => `${PILLARS[k].label} ${num(pillars[k].score, 1)} de 5`).join(', ')}>
     ${[1, 2, 3, 4, 5].map((v) => html`<polygon class="rg" points=${poly(() => v)} />`)}
     ${hasNeed && html`<polygon class="rn" points=${poly((k) => need[k] ?? 0)} />`}
     <polygon class="rv" points=${poly((k) => Math.max(0.12, pillars[k].score))} />
     ${KEYS.map((k, i) => { const [x, y] = pt(i, 6.1); const an = Math.abs(x - cx) < 12 ? 'middle' : x > cx ? 'start' : 'end'; return html`<text x=${x} y=${y - 1} text-anchor=${an}>${PILLARS[k].label}</text><text class="rs" x=${x} y=${y + 13} text-anchor=${an}>${num(pillars[k].score, 1)}</text>`; })}
-  </svg>`;
+  </svg><//>`;
 }
